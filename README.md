@@ -7,7 +7,8 @@ Can tomorrow's PM2.5 level in Kolkata be forecast more accurately than "tomorrow
 | Part | Notebook | Status |
 |---|---|---|
 | 1 | [Exploration and baselines](notebooks/01_exploration_and_baselines.ipynb) | done |
-| 2 | Feature engineering, ridge regression and LightGBM, SHAP | planned |
+| 2 | [Forecasting models](notebooks/02_forecasting_models.ipynb): ridge regression, LightGBM, SHAP | done |
+| 2b | Training on many cities to get more winters | next |
 | 3 | The 2020 lockdown as a distribution shift | planned |
 | 4 | Streamlit dashboard | planned |
 
@@ -17,6 +18,7 @@ Can tomorrow's PM2.5 level in Kolkata be forecast more accurately than "tomorrow
 - It is highly persistent from day to day (lag-1 autocorrelation 0.93).
 - Rain and a shallow night-time boundary layer go with high pollution (Spearman ρ ≈ −0.70).
 - **Baseline to beat** (1 Jul 2019 – 24 Mar 2020): persistence, MAE 12.97 µg/m³, 65% of days in the correct CPCB category.
+- **Part 2:** with only one training winter, no model beats persistence. Ridge regression ties with it (MAE 13.13), and LightGBM is significantly worse (MAE 15.79, bootstrap 95% CI excludes zero). The models do cut error by about a quarter on days with large swings, but over-predict movement on calm days.
 
 ## Data
 
@@ -37,6 +39,6 @@ py -3.12 -m venv .venv
 
 ```text
 notebooks/      analysis notebooks, saved with outputs
-src/aqi/        data loading and (later) features and models
+src/aqi/        data loading, features, walk-forward evaluation
 data/raw/       downloaded data, not in git
 ```
