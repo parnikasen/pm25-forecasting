@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
+import { useInView } from "../lib/motion";
 import { CATEGORIES, categoryOf, type City, dayToDate, mean, numbers } from "../lib/data";
 import { Chip, fmtLong, fmtMonth, fmtNum, svgPoint, Tooltip, useSize } from "../lib/ui";
 
@@ -14,6 +15,8 @@ interface Props {
 export function CityHeatmap({ cities, day, start, selected, lockdownIndex, onSelect }: Props) {
   const [ref, width] = useSize<HTMLDivElement>();
   const [hover, setHover] = useState<{ r: number; c: number } | null>(null);
+  const [viewRef, inView] = useInView<HTMLDivElement>(0.25);
+  const clipId = useId().replace(/:/g, "");
   const rows = useMemo(() => [...cities].sort((a, b) => mean(numbers(b.observed)) - mean(numbers(a.observed))), [cities]);
   const n = rows[0].observed.length;
   const labelW = 156;
@@ -54,7 +57,7 @@ export function CityHeatmap({ cities, day, start, selected, lockdownIndex, onSel
   const hv = hover ? rows[hover.r].observed[hover.c] : null;
 
   return (
-    <div className="chart" ref={ref}>
+    <div className="chart" ref={(el) => { (ref as React.MutableRefObject<HTMLDivElement | null>).current = el; (viewRef as React.MutableRefObject<HTMLDivElement | null>).current = el; }}>
       {width > 0 && (
         <svg width={width} height={height} role="img" aria-label="Daily observed PM2.5 category for 17 cities, July 2019 to July 2020">
           {months.map((c) => (
@@ -65,7 +68,12 @@ export function CityHeatmap({ cities, day, start, selected, lockdownIndex, onSel
               </text>
             </g>
           ))}
-          {cells}
+          <defs>
+            <clipPath id={clipId}>
+              <rect x={labelW} y={0} height={height} className="sweep slow" style={{ width: inView ? iw + 4 : 0 }} />
+            </clipPath>
+          </defs>
+          <g clipPath={`url(#${clipId})`}>{cells}</g>
           {rows.map((city, r) => (
             <g key={city.name} style={{ cursor: "pointer" }} onClick={() => onSelect(city.name, day)}>
               {city.name === selected && <rect x={0} y={rowY(r)} width={3} height={rowH} rx={1.5} fill="var(--accent)" />}

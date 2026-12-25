@@ -65,28 +65,31 @@ export function DotRows({ rows, domain, selected, onSelect, tickFormat, axisTitl
             ))}
           </g>
           {rows.map((row, r) => {
-            const cy = top + r * rowH + rowH / 2;
+            const cy = rowH / 2;
             const active = hover === r || row.key === selected;
-            const clipped = (v: number) => v < lo || v > hi;
+            const xa = clampX(row.a);
+            const xb = clampX(row.b);
+            const clipped = row.a < lo || row.a > hi;
             return (
               <g
                 key={row.key}
+                className="row-glide"
+                style={{ transform: `translateY(${top + r * rowH}px)` }}
                 onMouseEnter={() => setHover(r)}
                 onMouseLeave={() => setHover(null)}
                 onClick={() => onSelect?.(row.key)}
-                style={{ cursor: onSelect ? "pointer" : "default" }}
               >
-                <rect x={0} y={cy - rowH / 2} width={width} height={rowH} rx={6} fill={active ? "var(--accent-wash)" : "transparent"} />
+                <rect x={0} y={0} width={width} height={rowH} rx={6} fill={active ? "var(--accent-wash)" : "transparent"} style={{ cursor: onSelect ? "pointer" : "default", transition: "fill 0.2s" }} />
                 {row.key === selected && <rect x={0} y={cy - 9} width={3} height={18} rx={1.5} fill="var(--accent)" />}
                 <text className={`row-label${row.key === selected ? " selected" : ""}`} x={10} y={cy} dy="0.34em">
                   {row.label}
                 </text>
                 <g transform={`translate(${labelW},0)`}>
-                  <line x1={clampX(row.a)} x2={clampX(row.b)} y1={cy} y2={cy} stroke="var(--axis)" strokeWidth={2} />
-                  <circle cx={clampX(row.a)} cy={cy} r={5.5} fill="var(--surface)" stroke="var(--persistence)" strokeWidth={2} />
-                  <circle cx={clampX(row.b)} cy={cy} r={6} fill="var(--forecast)" stroke="var(--surface)" strokeWidth={2} />
-                  {clipped(row.a) && (
-                    <text className="axis-text" x={clampX(row.a)} y={cy - 9} textAnchor="middle">
+                  <rect className="glide-slow" y={cy - 1} height={2} fill="var(--axis)" style={{ x: Math.min(xa, xb), width: Math.abs(xb - xa) } as React.CSSProperties} />
+                  <circle className="glide-slow" r={5.5} fill="var(--surface)" stroke="var(--persistence)" strokeWidth={2} style={{ transform: `translate(${xa}px, ${cy}px)` }} />
+                  <circle className="glide-slow" r={active ? 7 : 6} fill="var(--forecast)" stroke="var(--surface)" strokeWidth={2} style={{ transform: `translate(${xb}px, ${cy}px)` }} />
+                  {clipped && (
+                    <text className="axis-text" x={xa} y={cy - 9} textAnchor="middle">
                       {row.a > hi ? "→" : "←"}
                     </text>
                   )}

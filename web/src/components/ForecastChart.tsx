@@ -97,13 +97,18 @@ export function ForecastChart({ city, day, start, span, onSelect }: Props) {
               </text>
             ))}
             {SERIES.map((s) => (
-              <path key={s.key} d={path(city[s.key])} fill="none" stroke={s.color} strokeWidth={s.key === "persistence" ? 1.6 : 2} strokeDasharray={s.dash} strokeLinejoin="round" strokeLinecap="round" />
+              <path key={`${s.key}-${city.name}-${span}`} className={s.dash ? undefined : "draw"} pathLength={s.dash ? undefined : 1} d={path(city[s.key])} fill="none" stroke={s.color} strokeWidth={s.key === "persistence" ? 1.6 : 2} strokeDasharray={s.dash} strokeLinejoin="round" strokeLinecap="round" />
             ))}
             {day >= i0 && day <= i1 && (
-              <g>
-                <line x1={xi(day)} x2={xi(day)} y1={0} y2={ih} stroke="var(--accent)" strokeWidth={1.5} />
-                {city.forecast[day] != null && <circle cx={xi(day)} cy={y(city.forecast[day] as number)} r={5} fill="var(--forecast)" stroke="var(--surface)" strokeWidth={2} />}
-                {city.observed[day] != null && <circle cx={xi(day)} cy={y(city.observed[day] as number)} r={4.5} fill="var(--observed)" stroke="var(--surface)" strokeWidth={2} />}
+              <g className="glide" style={{ transform: `translateX(${xi(day)}px)` }}>
+                <line x1={0} x2={0} y1={0} y2={ih} stroke="var(--accent)" strokeWidth={1.5} />
+                <rect x={-26} y={-2} width={52} height={16} rx={8} fill="var(--accent)" />
+                <text x={0} y={9.5} textAnchor="middle" className="marker-text">
+                  {fmtDayMonth(dayToDate(start, day))}
+                </text>
+                {city.forecast[day] != null && <circle className="glide" r={5.5} fill="var(--forecast)" stroke="var(--surface)" strokeWidth={2} style={{ transform: `translateY(${y(city.forecast[day] as number)}px)` }} />}
+                {city.observed[day] != null && <circle className="glide" r={4.5} fill="var(--observed)" stroke="var(--surface)" strokeWidth={2} style={{ transform: `translateY(${y(city.observed[day] as number)}px)` }} />}
+                {city.forecast[day] != null && <circle className="ping" r={5.5} fill="none" stroke="var(--forecast)" strokeWidth={2} key={day} style={{ transform: `translateY(${y(city.forecast[day] as number)}px)` }} />}
               </g>
             )}
             {ends.map((e) => {

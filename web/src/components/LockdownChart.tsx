@@ -1,7 +1,8 @@
 import { max, range as seq } from "d3-array";
 import { scaleLinear, scaleUtc } from "d3-scale";
-import { line } from "d3-shape";
-import { useState } from "react";
+import { area, line } from "d3-shape";
+import { useId, useState } from "react";
+import { useInView } from "../lib/motion";
 import { dayToDate, indexOf, LOCKDOWN_DATE, type LockdownSeries, type Num, PHASES, rolling } from "../lib/data";
 import { fmtDayMonth, fmtLong, fmtNum, fmtPct, resolveLabels, svgPoint, Tooltip, useSize } from "../lib/ui";
 
@@ -12,6 +13,8 @@ interface Props {
 
 export function LockdownChart({ series, start }: Props) {
   const [ref, width] = useSize<HTMLDivElement>();
+  const [viewRef, inView] = useInView<HTMLDivElement>(0.3);
+  const clipId = useId().replace(/:/g, "");
   const [hover, setHover] = useState<number | null>(null);
   const observed = rolling(series.observed, 7, 4);
   const expected = rolling(series.expected, 7, 4);
@@ -42,9 +45,16 @@ export function LockdownChart({ series, start }: Props) {
   );
   const indexAt = (px: number) => Math.max(0, Math.min(n - 1, Math.round(((px - m.left) / iw) * (n - 1))));
   const unit = series.pollutant === "NO2" ? "NO₂" : "PM2.5";
+  const gap = area<number>()
+    .defined((i) => i >= lockdown && observed[i] != null && expected[i] != null)
+    .x(xi)
+    .y0((i) => y(observed[i] as number))
+    .y1((i) => y(expected[i] as number))(idx) ?? "";
+  const labelAt = Math.min(n - 1, lockdown + Math.round((n - lockdown) * 0.42));
+  const labelY = observed[labelAt] != null && expected[labelAt] != null ? (y(observed[labelAt] as number) + y(expected[labelAt] as number)) / 2 : ih / 2;
 
   return (
-    <div className="chart" ref={ref}>
+    <div className="chart" ref={(el) => { (ref as React.MutableRefObject<HTMLDivElement | null>).current = el; (viewRef as React.MutableRefObject<HTMLDivElement | null>).current = el; }}>
       <div className="legend" aria-hidden="true">
         <span className="legend-item" style={{ color: "var(--observed)" }}>
           <span className="legend-line" />
@@ -84,9 +94,27 @@ export function LockdownChart({ series, start }: Props) {
                 {fmtDayMonth(t)}
               </text>
             ))}
+            <defs>
+              <clipPath id={clipId}>
+                <rect x={0} y={-30} height={ih + 60} className="sweep" style={{ width: inView ? iw + 140 : 0 }} />
+              </clipPath>
+              <pattern id={`${clipId}-hatch`} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                <line x1="0" y1="0" x2="0" y2="6" stroke="var(--counterfactual)" strokeWidth="1.2" opacity="0.45" />
+              </pattern>
+            </defs>
             <line x1={xi(lockdown)} x2={xi(lockdown)} y1={0} y2={ih} stroke="var(--ink)" strokeWidth={1.5} />
+            <text className="band-label" x={xi(lockdown) - 6} y={14} textAnchor="end" style={{ fill: "var(--ink)" }}>
+              Lockdown begins
+            </text>
+            <g clipPath={`url(#${clipId})`}>
+              <path d={gap} fill={`url(#${clipId}-hatch)`} />
+              <path d={gap} fill="var(--counterfactual)" opacity={0.08} />
             <path d={path(expected)} fill="none" stroke="var(--counterfactual)" strokeWidth={2} strokeDasharray="6 4" strokeLinecap="round" />
             <path d={path(observed)} fill="none" stroke="var(--observed)" strokeWidth={2} strokeLinejoin="round" />
+            </g>
+            <text className="gap-label" x={xi(labelAt)} y={labelY} textAnchor="middle" dy="0.35em" style={{ opacity: inView ? 1 : 0 }}>
+              estimated reduction
+            </text>
             {[
               { key: "observed", label: "Observed", color: "var(--observed)", dash: "" },
               { key: "expected", label: "Counterfactual", color: "var(--counterfactual)", dash: "3 2" },

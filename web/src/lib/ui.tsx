@@ -77,12 +77,19 @@ export function DataTable({ columns, rows }: { columns: string[]; rows: (string 
   );
 }
 
-export function SectionHead({ id, kicker, title, children }: { id?: string; kicker: string; title: string; children?: ReactNode }) {
+export function SectionHead({ id, num, kicker, title, children }: { id?: string; num?: string; kicker: string; title: string; children?: ReactNode }) {
   return (
     <div className="section-head" id={id}>
-      <p className="kicker">{kicker}</p>
-      <h2>{title}</h2>
-      {children && <p>{children}</p>}
+      {num && (
+        <span className="section-num" aria-hidden="true">
+          {num}
+        </span>
+      )}
+      <div>
+        <p className="kicker">{kicker}</p>
+        <h2>{title}</h2>
+        {children && <p>{children}</p>}
+      </div>
     </div>
   );
 }
