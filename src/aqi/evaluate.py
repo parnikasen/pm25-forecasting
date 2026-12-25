@@ -44,3 +44,25 @@ def walk_forward(make_model, X, y, anchor=None, start=TEST_START, end=TEST_END):
         forecasts.append(prediction.clip(lower=0))
     result = pd.concat(forecasts)
     return result.set_axis(result.index + day)
+
+
+def walk_forward_pooled(make_model, X, y, anchor, test_city="Kolkata", train_cities=None, start=TEST_START, end=TEST_END):
+    day = pd.Timedelta(days=1)
+    dates = X.index.get_level_values("Date")
+    cities = X.index.get_level_values("City")
+    in_train = cities.isin(train_cities) if train_cities is not None else np.ones(len(X), dtype=bool)
+    usable = in_train & y.notna().to_numpy() & anchor.notna().to_numpy()
+    test_rows = cities == test_city
+    origin_start, origin_end = start - day, end - day
+    boundaries = [origin_start, *pd.date_range(origin_start + day, origin_end, freq="MS")]
+    forecasts = []
+    for i, month_start in enumerate(boundaries):
+        if i + 1 < len(boundaries) and boundaries[i + 1] == month_start:
+            continue
+        month_end = boundaries[i + 1] - day if i + 1 < len(boundaries) else origin_end
+        train = usable & (dates < month_start)
+        model = make_model().fit(X[train], (y - anchor)[train])
+        test = test_rows & (dates >= month_start) & (dates <= month_end)
+        prediction = np.expm1(model.predict(X[test]) + anchor[test].to_numpy())
+        forecasts.append(pd.Series(prediction, index=dates[test] + day).clip(lower=0))
+    return pd.concat(forecasts)

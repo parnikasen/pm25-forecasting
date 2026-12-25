@@ -46,3 +46,21 @@ def feature_groups(columns):
         "weather tomorrow": [c for c in columns if c.endswith("_tomorrow")],
     }
     return groups
+
+
+def build_log_features(data, latitude=None):
+    logged = data.copy()
+    for col in [TARGET, *POLLUTANTS]:
+        logged[col] = np.log1p(logged[col].clip(lower=0))
+    features, target = build_features(logged)
+    if latitude is not None:
+        features["latitude"] = latitude
+    return features, target
+
+
+def build_pooled(data, coordinates):
+    parts = [build_log_features(frame.droplevel(0), coordinates[city][0]) for city, frame in data.groupby(level=0)]
+    cities = [city for city, _ in data.groupby(level=0)]
+    X = pd.concat([p[0] for p in parts], keys=cities, names=["City", "Date"])
+    y = pd.concat([p[1] for p in parts], keys=cities, names=["City", "Date"])
+    return X, y
