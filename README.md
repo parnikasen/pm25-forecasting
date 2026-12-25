@@ -11,6 +11,7 @@ Can tomorrow's PM2.5 level in Kolkata be forecast more accurately than "tomorrow
 | 2b | [Learning from many cities](notebooks/02b_many_cities.ipynb): one log-scale model trained on 17 cities | done |
 | 3 | [The 2020 lockdown as a natural experiment](notebooks/03_lockdown_natural_experiment.ipynb): weather-based counterfactual, placebo test, forecasting under shift | done |
 | 4 | [Interactive web app](web/): React + D3 replay of daily forecasts for 17 cities, accuracy, lockdown counterfactuals (a simpler [Streamlit version](app/dashboard.py) is kept too) | done |
+| 5 | [Live forecast](src/aqi/live.py): the final model run on current data for the next day in all 17 cities, shown at the top of the web app | done |
 
 ## Findings so far
 
@@ -53,6 +54,17 @@ npm run dev
 
 Features: an interactive smog field in the hero whose density follows the selected day's PM2.5 (move the cursor to clear the air, click for a gust), an animated gauge, a scrolling ticker of every city's forecast, keyboard shortcuts (Space to play, arrow keys to step), a sticky city and date control with a day-by-day replay, the forecast against observation and persistence with CPCB category bands, a heatmap of a year of air in all 17 cities, a per-city accuracy comparison, the lockdown counterfactual and placebo test, and light and dark themes. Every chart has hover details and a table view. Category colours use a single-hue ramp validated for colour-vision deficiency and are always paired with the category name.
 
+### Live forecast
+
+```text
+set PYTHONPATH=src
+.venv\Scripts\python -m aqi.live
+```
+
+This trains the final model on all 2015–2020 data, fetches the last 40 days of air quality and weather for the 17 cities from [Open-Meteo](https://open-meteo.com/) (free, no key), forecasts the next day and writes `web/public/data/live.json`, which the web app shows in its Live section. Run after 6 pm IST it forecasts tomorrow from today; earlier, it forecasts today from yesterday's full day, matching the evening-before setup used in testing. The page also shows the CAMS model's own forecast for comparison.
+
+Caveat: the model was trained on ground-station readings, but the live inputs come from the CAMS atmospheric model, which tends to read lower than Indian stations in winter. The live numbers are indicative, and this domain shift is not corrected. Accuracy on live data has not been measured yet.
+
 The dashboard's first start downloads the data and precomputes forecasts for every city (several minutes, mostly waiting on the weather API's rate limit). Later starts read the cached results from `data/processed/`.
 
 ## Layout
@@ -61,7 +73,7 @@ The dashboard's first start downloads the data and precomputes forecasts for eve
 notebooks/      analysis notebooks, saved with outputs
 web/            React + D3 web app (static)
 app/            Streamlit dashboard
-src/aqi/        data loading, features, walk-forward evaluation, counterfactuals
+src/aqi/        data loading, features, walk-forward evaluation, counterfactuals, live forecast
 data/raw/       downloaded data, not in git
 data/processed/ precomputed dashboard data, not in git
 ```

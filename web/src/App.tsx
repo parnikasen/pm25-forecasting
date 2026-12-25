@@ -6,6 +6,7 @@ import { Gauge } from "./components/Gauge";
 import { SmogField } from "./components/SmogField";
 import { Ticker } from "./components/Ticker";
 import { ForecastChart, windowFor } from "./components/ForecastChart";
+import { LiveForecast } from "./components/LiveForecast";
 import { LockdownChart } from "./components/LockdownChart";
 import { RoadChart } from "./components/RoadChart";
 import { categoryOf, type City, dayToDate, indexOf, loadAll, type Loaded, LOCKDOWN_DATE, median, parseDay, type Period, type Pollutant, REPO } from "./lib/data";
@@ -90,6 +91,7 @@ function Dashboard({ forecasts, lockdown }: Loaded) {
       <Header theme={theme} onTheme={setTheme} progress={progress} />
       <main>
         <Hero forecasts={forecasts.cities} lockdown={lockdown.effects} city={city} day={day} start={start} reduced={reduced} />
+        <LiveForecast />
         <Ticker cities={forecasts.cities} day={day} onSelect={setCityName} label={`Forecasts for ${fmtDate(dayToDate(start, day))}`} />
         <ContextBar
           cities={forecasts.cities.map((c) => c.name).sort((a, b) => (a === "Kolkata" ? -1 : b === "Kolkata" ? 1 : a.localeCompare(b)))}
@@ -165,6 +167,7 @@ function Header({ theme, onTheme, progress }: { theme: Theme; onTheme: (t: Theme
           </span>
         </a>
         <nav className="nav" aria-label="Sections">
+          <a href="#live">Live</a>
           <a href="#forecast">Forecast</a>
           <a href="#cities">17 cities</a>
           <a href="#accuracy">Accuracy</a>
