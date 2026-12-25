@@ -5,3 +5,5 @@ __pycache__/
 data/raw/
 Thumbs.db
 data/processed/
+web/node_modules/
+web/dist/

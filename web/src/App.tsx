@@ -1,0 +1,682 @@
+import { useEffect, useMemo, useState } from "react";
+import { CityHeatmap } from "./components/CityHeatmap";
+import { DotRows } from "./components/DotRows";
+import { ForecastChart, windowFor } from "./components/ForecastChart";
+import { LockdownChart } from "./components/LockdownChart";
+import { RoadChart } from "./components/RoadChart";
+import { type City, dayToDate, indexOf, loadAll, type Loaded, LOCKDOWN_DATE, median, parseDay, type Period, type Pollutant, REPO } from "./lib/data";
+import { Chip, DataTable, fmtDate, fmtLong, fmtMonth, fmtNum, fmtPct, fmtSigned, SectionHead, Segmented } from "./lib/ui";
+
+type Theme = "light" | "dark";
+
+function useTheme(): [Theme, (t: Theme) => void] {
+  const [theme, setTheme] = useState<Theme>(() => (document.documentElement.dataset.theme as Theme) || "light");
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    localStorage.setItem("theme", theme);
+  }, [theme]);
+  return [theme, setTheme];
+}
+
+export default function App() {
+  const [data, setData] = useState<Loaded | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    loadAll().then(setData).catch((e) => setError(String(e)));
+  }, []);
+  if (error) return <div className="loading">Could not load the forecast data: {error}</div>;
+  if (!data) return <div className="loading">Loading forecasts…</div>;
+  return <Dashboard {...data} />;
+}
+
+function Dashboard({ forecasts, lockdown }: Loaded) {
+  const start = parseDay(forecasts.dates.start);
+  const n = forecasts.cities[0].observed.length;
+  const [theme, setTheme] = useTheme();
+  const [cityName, setCityName] = useState("Kolkata");
+  const [day, setDay] = useState(() => indexOf(start, "2019-12-15"));
+  const [playing, setPlaying] = useState(false);
+  const city = forecasts.cities.find((c) => c.name === cityName) ?? forecasts.cities[0];
+  const lockdownIndex = indexOf(start, LOCKDOWN_DATE);
+
+  useEffect(() => {
+    if (!playing) return;
+    const id = window.setInterval(() => {
+      setDay((d) => {
+        if (d >= n - 1) {
+          setPlaying(false);
+          return d;
+        }
+        return d + 1;
+      });
+    }, 320);
+    return () => window.clearInterval(id);
+  }, [playing, n]);
+
+  const togglePlay = () => {
+    if (!playing && day >= n - 1) setDay(0);
+    setPlaying((p) => !p);
+  };
+
+  return (
+    <>
+      <Header theme={theme} onTheme={setTheme} />
+      <main>
+        <Hero forecasts={forecasts.cities} lockdown={lockdown.effects} />
+        <ContextBar
+          cities={forecasts.cities.map((c) => c.name).sort((a, b) => (a === "Kolkata" ? -1 : b === "Kolkata" ? 1 : a.localeCompare(b)))}
+          city={cityName}
+          onCity={setCityName}
+          day={day}
+          n={n}
+          start={start}
+          lockdownIndex={lockdownIndex}
+          onDay={(d) => {
+            setPlaying(false);
+            setDay(d);
+          }}
+          playing={playing}
+          onPlay={togglePlay}
+        />
+        <ForecastSection city={city} day={day} start={start} onDay={setDay} />
+        <CitiesSection
+          cities={forecasts.cities}
+          day={day}
+          start={start}
+          selected={cityName}
+          lockdownIndex={lockdownIndex}
+          onSelect={(c, d) => {
+            setCityName(c);
+            setDay(d);
+            document.getElementById("forecast")?.scrollIntoView();
+          }}
+        />
+        <AccuracySection cities={forecasts.cities} selected={cityName} onSelect={setCityName} />
+        <LockdownSection data={lockdown} selected={cityName} onSelect={setCityName} />
+        <MethodSection />
+      </main>
+      <Footer />
+    </>
+  );
+}
+
+function Header({ theme, onTheme }: { theme: Theme; onTheme: (t: Theme) => void }) {
+  return (
+    <header className="header">
+      <div className="wrap header-inner">
+        <a className="brand" href="#top">
+          <svg className="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+            <circle cx="16" cy="16" r="15" fill="var(--cat-2)" />
+            <circle cx="16" cy="16" r="9.5" fill="var(--cat-1)" />
+            <circle cx="16" cy="16" r="4.5" fill="var(--cat-0)" />
+          </svg>
+          Kolkata Air Forecast
+        </a>
+        <nav className="nav" aria-label="Sections">
+          <a href="#forecast">Forecast</a>
+          <a href="#cities">17 cities</a>
+          <a href="#accuracy">Accuracy</a>
+          <a href="#lockdown">Lockdown</a>
+          <a href="#method">Method</a>
+        </nav>
+        <button className="icon-btn theme-btn" type="button" aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} theme`} onClick={() => onTheme(theme === "dark" ? "light" : "dark")}>
+          {theme === "dark" ? (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4.5" />
+              <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+            </svg>
+          ) : (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z" />
+            </svg>
+          )}
+        </button>
+      </div>
+    </header>
+  );
+}
+
+function Hero({ forecasts, lockdown }: { forecasts: City[]; lockdown: Loaded["lockdown"]["effects"] }) {
+  const kolkata = forecasts.find((c) => c.name === "Kolkata")!;
+  const winter = kolkata.accuracy.winter;
+  const wins = forecasts.filter((c) => c.accuracy.winter.model < c.accuracy.winter.persistence).length;
+  const no2 = lockdown.find((e) => e.city === "Kolkata" && e.pollutant === "NO2");
+  return (
+    <section className="hero" id="top">
+      <div className="wrap hero-grid">
+        <div>
+          <p className="eyebrow">Day-ahead PM2.5 forecasting · 17 Indian cities · 2019–20</p>
+          <h1>
+            Tomorrow's air,
+            <br />
+            <span className="accent">forecast tonight.</span>
+          </h1>
+          <p className="lede">
+            One model, trained on pollution and weather records from 17 Indian cities, forecasts the next day's fine-particle pollution. In Kolkata's 2019–20 winter, its error was {Math.round((1 - winter.model / winter.persistence) * 100)}% lower than the hard-to-beat rule that tomorrow will be like today.
+          </p>
+          <div className="hero-actions">
+            <a className="btn primary" href="#forecast">
+              Explore the forecasts
+            </a>
+            <a className="btn" href="#method">
+              How it works
+            </a>
+          </div>
+        </div>
+        <div className="tiles">
+          <div className="tile">
+            <div className="tile-value">{Math.round((1 - winter.model / winter.persistence) * 100)}%</div>
+            <div className="tile-label">lower error than persistence in Kolkata, winter 2019–20 (MAE {winter.model.toFixed(2)} vs {winter.persistence.toFixed(2)} µg/m³)</div>
+          </div>
+          <div className="tile">
+            <div className="tile-value">
+              {wins}
+              <span className="unit">of {forecasts.length}</span>
+            </div>
+            <div className="tile-label">cities where the model beats persistence over the winter test period</div>
+          </div>
+          <div className="tile">
+            <div className="tile-value">
+              {fmtSigned(winter.bias, 1)}
+              <span className="unit">µg/m³</span>
+            </div>
+            <div className="tile-label">average bias in Kolkata, down from +10.1 for a model trained on Kolkata alone</div>
+          </div>
+          <div className="tile">
+            <div className="tile-value">{no2 ? fmtPct(no2.lockdown) : "–"}</div>
+            <div className="tile-label">NO₂ in Kolkata during the 2020 lockdown, against a weather-based counterfactual</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+interface BarProps {
+  cities: string[];
+  city: string;
+  onCity: (c: string) => void;
+  day: number;
+  n: number;
+  start: number;
+  lockdownIndex: number;
+  onDay: (d: number) => void;
+  playing: boolean;
+  onPlay: () => void;
+}
+
+function ContextBar({ cities, city, onCity, day, n, start, lockdownIndex, onDay, playing, onPlay }: BarProps) {
+  return (
+    <div className="context-bar">
+      <div className="wrap context-inner">
+        <label className="field">
+          <span>City</span>
+          <select value={city} onChange={(e) => onCity(e.target.value)}>
+            {cities.map((c) => (
+              <option key={c}>{c}</option>
+            ))}
+          </select>
+        </label>
+        <div className="scrubber">
+          <button className="icon-btn" type="button" aria-label="Previous day" onClick={() => onDay(Math.max(0, day - 1))}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+              <path d="M15 6l-6 6 6 6" />
+            </svg>
+          </button>
+          <button className="icon-btn play" type="button" aria-label={playing ? "Pause replay" : "Play replay"} onClick={onPlay}>
+            {playing ? (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <rect x="5" y="4" width="5" height="16" rx="1.5" />
+                <rect x="14" y="4" width="5" height="16" rx="1.5" />
+              </svg>
+            ) : (
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z" />
+              </svg>
+            )}
+          </button>
+          <button className="icon-btn" type="button" aria-label="Next day" onClick={() => onDay(Math.min(n - 1, day + 1))}>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+              <path d="M9 6l6 6-6 6" />
+            </svg>
+          </button>
+          <div className="scrub-track">
+            <input type="range" min={0} max={n - 1} value={day} onChange={(e) => onDay(Number(e.target.value))} aria-label="Forecast date" aria-valuetext={fmtDate(dayToDate(start, day))} />
+            <div className="scrub-labels" aria-hidden="true">
+              <span className="start">{fmtMonth(dayToDate(start, 0))} 2019</span>
+              <span className="mark" style={{ left: `${(lockdownIndex / (n - 1)) * 100}%` }}>
+                Lockdown
+              </span>
+              <span className="end">{fmtMonth(dayToDate(start, n - 1))} 2020</span>
+            </div>
+          </div>
+        </div>
+        <div className="scrub-date" aria-live="polite">
+          <span>Forecast for</span>
+          <strong>{fmtLong(dayToDate(start, day))}</strong>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ForecastSection({ city, day, start, onDay }: { city: City; day: number; start: number; onDay: (d: number) => void }) {
+  const [span, setSpan] = useState("90");
+  const [view, setView] = useState<"chart" | "table">("chart");
+  const f = city.forecast[day];
+  const o = city.observed[day];
+  const p = city.persistence[day];
+  const date = dayToDate(start, day);
+  const spanDays = span === "all" ? city.observed.length : Number(span);
+  const [i0, i1] = windowFor(city.observed.length, day, spanDays);
+  const rows = [];
+  for (let i = i1; i >= i0; i--) {
+    const fo = city.forecast[i];
+    const ob = city.observed[i];
+    rows.push([fmtDate(dayToDate(start, i)), fmtNum(fo, 1), fmtNum(ob, 1), fmtNum(city.persistence[i], 1), fo != null && ob != null ? fmtSigned(fo - ob, 1) : "–"]);
+  }
+  const closer = o != null && f != null && p != null ? Math.sign(Math.abs(p - o) - Math.abs(f - o)) : null;
+
+  return (
+    <section className="section" id="forecast">
+      <div className="wrap">
+        <SectionHead kicker="Forecast" title={`Day-ahead PM2.5 in ${city.name}`}>
+          Each forecast uses only data available the evening before, from a model retrained every month on all 17 cities. Pick a day with the slider above, press play to replay the year, or click the chart.
+        </SectionHead>
+        <div className="forecast-grid">
+          <div className="card forecast-card">
+            <div>
+              <p className="muted small" style={{ margin: 0 }}>
+                Forecast for
+              </p>
+              <p className="card-date">{fmtLong(date)}</p>
+            </div>
+            {f == null ? (
+              <p className="muted">No forecast for this day: the input data is missing.</p>
+            ) : (
+              <div>
+                <div className="big">
+                  <span className="big-num">{Math.round(f)}</span>
+                  <span className="unit">µg/m³ PM2.5</span>
+                </div>
+                <div style={{ marginTop: 10 }}>
+                  <Chip value={f} large />
+                </div>
+              </div>
+            )}
+            <dl className="compare">
+              <div className="compare-row">
+                <dt>Observed</dt>
+                <dd>
+                  {fmtNum(o)}
+                  {o != null && <Chip value={o} />}
+                </dd>
+              </div>
+              <div className="compare-row">
+                <dt>
+                  Persistence<small>yesterday's value carried forward</small>
+                </dt>
+                <dd>
+                  {fmtNum(p)}
+                  {p != null && <Chip value={p} />}
+                </dd>
+              </div>
+            </dl>
+            {closer != null && f != null && o != null && p != null && (
+              <div className="errors">
+                <div className="error-box">
+                  <span>Model error</span>
+                  <strong className="tabular">{fmtSigned(f - o)}</strong>
+                </div>
+                <div className="error-box">
+                  <span>Persistence error</span>
+                  <strong className="tabular">{fmtSigned(p - o)}</strong>
+                </div>
+                <p className="verdict">{closer > 0 ? "The model was closer to the observed value on this day." : closer < 0 ? "Persistence was closer on this day." : "Both were equally close on this day."}</p>
+              </div>
+            )}
+          </div>
+          <div className="card">
+            <div className="card-head">
+              <div>
+                <p className="card-title">Forecast against observation</p>
+                <p className="card-sub">Daily mean PM2.5 in µg/m³, shaded by CPCB category</p>
+              </div>
+              <div className="card-tools">
+                <Segmented
+                  label="Time range"
+                  value={span}
+                  onChange={setSpan}
+                  options={[
+                    { value: "30", label: "30 d" },
+                    { value: "90", label: "90 d" },
+                    { value: "180", label: "180 d" },
+                    { value: "all", label: "Year" },
+                  ]}
+                />
+                <Segmented
+                  label="View"
+                  value={view}
+                  onChange={setView}
+                  options={[
+                    { value: "chart", label: "Chart" },
+                    { value: "table", label: "Table" },
+                  ]}
+                />
+              </div>
+            </div>
+            {view === "chart" ? <ForecastChart city={city} day={day} start={start} span={spanDays} onSelect={onDay} /> : <DataTable columns={["Date", "Forecast", "Observed", "Persistence", "Model error"]} rows={rows} />}
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function CitiesSection(props: { cities: City[]; day: number; start: number; selected: string; lockdownIndex: number; onSelect: (c: string, d: number) => void }) {
+  return (
+    <section className="section" id="cities">
+      <div className="wrap">
+        <SectionHead kicker="17 cities" title="A year of air across India">
+          Every cell is one day's observed PM2.5 category. The northern plains reach the worst categories every winter; the southern and coastal cities rarely leave the cleanest two. Click any cell to open that city and day.
+        </SectionHead>
+        <div className="card">
+          <CityHeatmap {...props} />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function AccuracySection({ cities, selected, onSelect }: { cities: City[]; selected: string; onSelect: (c: string) => void }) {
+  const [period, setPeriod] = useState<Period>("winter");
+  const [view, setView] = useState<"chart" | "table">("chart");
+  const rows = useMemo(
+    () =>
+      cities
+        .map((c) => ({ city: c.name, ...c.accuracy[period] }))
+        .map((r) => ({ ...r, change: r.model / r.persistence - 1 }))
+        .sort((a, b) => a.change - b.change),
+    [cities, period],
+  );
+  const wins = rows.filter((r) => r.change < 0).length;
+  const medianChange = median(rows.map((r) => r.change));
+  const maxValue = Math.max(...rows.map((r) => Math.max(r.model, r.persistence)));
+  return (
+    <section className="section" id="accuracy">
+      <div className="wrap">
+        <SectionHead kicker="Accuracy" title="Beating “tomorrow equals today”">
+          Persistence is a strong baseline because pollution changes slowly: today's level explains most of tomorrow's. Each row compares the model's mean absolute error with persistence's for one city.
+        </SectionHead>
+        <div className="card">
+          <div className="card-head">
+            <div className="stat-row">
+              <div className="stat">
+                <strong>
+                  {wins} of {rows.length}
+                </strong>
+                <span>cities where the model wins</span>
+              </div>
+              <div className="stat">
+                <strong>{fmtPct(medianChange, 1)}</strong>
+                <span>median change in error</span>
+              </div>
+            </div>
+            <div className="card-tools">
+              <Segmented
+                label="Period"
+                value={period}
+                onChange={setPeriod}
+                options={[
+                  { value: "winter", label: "Winter test · Jul 2019 – Mar 2020" },
+                  { value: "lockdown", label: "Lockdown · Mar – Jul 2020" },
+                ]}
+              />
+              <Segmented
+                label="View"
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: "chart", label: "Chart" },
+                  { value: "table", label: "Table" },
+                ]}
+              />
+            </div>
+          </div>
+          <div className="legend">
+            <span className="legend-item">
+              <span className="legend-dot" style={{ background: "var(--forecast)" }} />
+              Model
+            </span>
+            <span className="legend-item">
+              <span className="legend-ring" />
+              Persistence
+            </span>
+            <span className="legend-item">Right column: change in error, model against persistence</span>
+          </div>
+          {view === "chart" ? (
+            <DotRows
+              rows={rows.map((r) => ({
+                key: r.city,
+                label: r.city,
+                a: r.persistence,
+                b: r.model,
+                right: fmtPct(r.change, 1),
+                rightClass: r.change < 0 ? "good" : "bad",
+                tooltip: (
+                  <>
+                    <div className="tt-title">{r.city}</div>
+                    <div className="tt-row">
+                      <span className="legend-dot" style={{ background: "var(--forecast)" }} />
+                      <span>Model MAE</span>
+                      <span className="v">{r.model.toFixed(2)}</span>
+                    </div>
+                    <div className="tt-row">
+                      <span className="legend-ring" />
+                      <span>Persistence MAE</span>
+                      <span className="v">{r.persistence.toFixed(2)}</span>
+                    </div>
+                    <div className="tt-note">
+                      Bias {fmtSigned(r.bias, 2)} µg/m³ · {r.days} days
+                    </div>
+                  </>
+                ),
+              }))}
+              domain={[0, maxValue * 1.04]}
+              selected={selected}
+              onSelect={onSelect}
+              tickFormat={(v) => String(v)}
+              axisTitle="Mean absolute error, µg/m³ (lower is better)"
+            />
+          ) : (
+            <DataTable columns={["City", "Days", "Model MAE", "Persistence MAE", "Change", "Bias"]} rows={rows.map((r) => [r.city, r.days, r.model.toFixed(2), r.persistence.toFixed(2), fmtPct(r.change, 1), fmtSigned(r.bias, 2)])} />
+          )}
+          <p className="caption">
+            One walk-forward run per city with monthly retraining; differences for single cities were not tested for significance. For Kolkata, a paired bootstrap over the winter test days gives a 95% interval for the change in MAE of −2.04 to −0.87 µg/m³.
+          </p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function LockdownSection({ data, selected, onSelect }: { data: Loaded["lockdown"]; selected: string; onSelect: (c: string) => void }) {
+  const [pollutant, setPollutant] = useState<Pollutant>("NO2");
+  const [view, setView] = useState<"chart" | "table">("chart");
+  const start = parseDay(data.dates.start);
+  const series = data.series.find((s) => s.city === selected && s.pollutant === pollutant);
+  const effects = data.effects.filter((e) => e.pollutant === pollutant).sort((a, b) => a.lockdown - b.lockdown);
+  const own = effects.find((e) => e.city === selected);
+  const medLockdown = median(effects.map((e) => e.lockdown));
+  const medPlacebo = median(effects.map((e) => e.placebo));
+  const name = pollutant === "NO2" ? "NO₂" : "PM2.5";
+  return (
+    <section className="section" id="lockdown">
+      <div className="wrap">
+        <SectionHead kicker="Natural experiment" title="What the 2020 lockdown did to the air">
+          A model trained only on weather and season, before 25 March 2020, predicts what pollution would have been with normal emissions. The gap to what was measured estimates the lockdown's effect. A placebo run on 2019, a year without a lockdown, shows how far to trust it.
+        </SectionHead>
+        <div className="card" style={{ marginBottom: 20 }}>
+          <div className="card-head">
+            <div className="stat-row">
+              <div className="stat">
+                <strong>{own ? fmtPct(own.lockdown) : "–"}</strong>
+                <span>
+                  {name} in {selected}, 25 Mar – 1 Jul 2020
+                </span>
+              </div>
+              <div className="stat">
+                <strong>{own ? fmtPct(own.placebo) : "–"}</strong>
+                <span>same method on 2019 (placebo)</span>
+              </div>
+            </div>
+            <Segmented
+              label="Pollutant"
+              value={pollutant}
+              onChange={setPollutant}
+              options={[
+                { value: "NO2", label: "NO₂ · traffic" },
+                { value: "PM2.5", label: "PM2.5" },
+              ]}
+            />
+          </div>
+          {series ? <LockdownChart series={series} start={start} /> : <p className="muted">Not enough training data for {selected}.</p>}
+          <p className="caption">7-day means. Shaded bands mark lockdown phases 1–4 and the first unlock phase.</p>
+        </div>
+        <div className="card">
+          <div className="card-head">
+            <div>
+              <p className="card-title">{name}: lockdown effect against the 2019 placebo, all cities</p>
+              <p className="card-sub">
+                Median lockdown effect {fmtPct(medLockdown)}; median placebo {fmtPct(medPlacebo)}. A placebo far from zero means the method alone produces a change of that size.
+              </p>
+            </div>
+            <Segmented
+              label="View"
+              value={view}
+              onChange={setView}
+              options={[
+                { value: "chart", label: "Chart" },
+                { value: "table", label: "Table" },
+              ]}
+            />
+          </div>
+          <div className="legend">
+            <span className="legend-item">
+              <span className="legend-dot" style={{ background: "var(--forecast)" }} />
+              Lockdown 2020
+            </span>
+            <span className="legend-item">
+              <span className="legend-ring" />
+              Placebo 2019
+            </span>
+            <span className="legend-item">Right column: lockdown minus placebo</span>
+          </div>
+          {view === "chart" ? (
+            <DotRows
+              rows={effects.map((e) => ({
+                key: e.city,
+                label: e.city,
+                a: e.placebo,
+                b: e.lockdown,
+                right: fmtPct(e.lockdown - e.placebo),
+                rightClass: "",
+                tooltip: (
+                  <>
+                    <div className="tt-title">{e.city}</div>
+                    <div className="tt-row">
+                      <span className="legend-dot" style={{ background: "var(--forecast)" }} />
+                      <span>Lockdown 2020</span>
+                      <span className="v">{fmtPct(e.lockdown)}</span>
+                    </div>
+                    <div className="tt-row">
+                      <span className="legend-ring" />
+                      <span>Placebo 2019</span>
+                      <span className="v">{fmtPct(e.placebo)}</span>
+                    </div>
+                    <div className="tt-note">Lockdown minus placebo {fmtPct(e.lockdown - e.placebo)} · {e.days} days</div>
+                  </>
+                ),
+              }))}
+              domain={[-1, 0.6]}
+              selected={selected}
+              onSelect={onSelect}
+              tickFormat={(v) => fmtPct(v)}
+              axisTitle={`Observed against counterfactual, ${name}`}
+              zero
+              references={[{ value: medLockdown, label: `median ${fmtPct(medLockdown)}`, color: "var(--forecast)" }]}
+            />
+          ) : (
+            <DataTable columns={["City", "Lockdown 2020", "Placebo 2019", "Lockdown − placebo", "Days"]} rows={effects.map((e) => [e.city, fmtPct(e.lockdown), fmtPct(e.placebo), fmtPct(e.lockdown - e.placebo), e.days])} />
+          )}
+          <p className="caption">Values beyond the axis are pinned to its edge and marked with an arrow; the table lists them exactly. Single-city placebos are noisy, so the medians are the more reliable summary.</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function MethodSection() {
+  const steps = [
+    { num: "Part 1", title: "Set the bar", text: "PM2.5 barely changes from one day to the next (lag-1 correlation 0.93), so “tomorrow equals today” is hard to beat.", metric: "12.97", unit: "MAE to beat", link: "01_exploration_and_baselines.ipynb" },
+    { num: "Part 2", title: "One city is not enough", text: "Trained on Kolkata's single winter, every model over-predicted the cleaner test winter. LightGBM lost to persistence; ridge only tied.", metric: "15.79", unit: "LightGBM MAE", link: "02_forecasting_models.ipynb" },
+    { num: "Part 2b", title: "Learn from 17 cities", text: "On a log scale, relative changes are comparable across cities. Up to five winters per city removed the bias.", metric: "11.55", unit: "MAE, −11%", link: "02b_many_cities.ipynb" },
+    { num: "Part 3", title: "Test it on a shock", text: "The lockdown cut Kolkata's NO₂ by two thirds against a weather counterfactual. A 2019 placebo keeps the PM2.5 estimate honest.", metric: "−67%", unit: "NO₂, Kolkata", link: "03_lockdown_natural_experiment.ipynb" },
+  ];
+  return (
+    <section className="section" id="method">
+      <div className="wrap">
+        <SectionHead kicker="Method" title="From a failed model to a working one">
+          All evaluation is chronological: each month, models are retrained on everything before it and forecast the days of that month. No shuffled splits, no peeking at the test winter.
+        </SectionHead>
+        <div className="steps">
+          {steps.map((s) => (
+            <article key={s.num} className="step">
+              <span className="step-num">{s.num}</span>
+              <h3>{s.title}</h3>
+              <p>{s.text}</p>
+              <div className="step-metric">
+                {s.metric}
+                <span>{s.unit}</span>
+              </div>
+              <a href={`${REPO}/${s.link}`} target="_blank" rel="noreferrer">
+                Read the notebook →
+              </a>
+            </article>
+          ))}
+        </div>
+        <div className="card">
+          <div className="card-head">
+            <div>
+              <p className="card-title">Kolkata, winter test period: mean absolute error by model</p>
+              <p className="card-sub">1 Jul 2019 – 24 Mar 2020, 268 days. Lower is better; bars left of the dashed line beat persistence.</p>
+            </div>
+          </div>
+          <RoadChart />
+          <p className="caption">* Uses the forecast day's observed weather as a stand-in for a weather forecast, so it is an upper bound on what a real forecast could add.</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Footer() {
+  return (
+    <footer className="footer">
+      <div className="wrap footer-grid">
+        <div>
+          <h4>About this page</h4>
+          <p>This is a replay of July 2019 – July 2020, not a live forecast: the public CPCB data used here ends in July 2020. Every forecast shown was produced with only the data available the evening before.</p>
+          <p>
+            Analysis and code: <a href="https://github.com/parnikasen/aqi-forecasting">github.com/parnikasen/aqi-forecasting</a>
+          </p>
+        </div>
+        <div>
+          <h4>Data</h4>
+          <p>Pollution: Central Pollution Control Board, compiled in the Kaggle dataset “Air Quality Data in India (2015–2020)”.</p>
+          <p>Weather: Open-Meteo historical weather API (reanalysis), one point per city.</p>
+        </div>
+      </div>
+    </footer>
+  );
+}

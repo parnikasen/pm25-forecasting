@@ -10,7 +10,7 @@ Can tomorrow's PM2.5 level in Kolkata be forecast more accurately than "tomorrow
 | 2 | [Forecasting models](notebooks/02_forecasting_models.ipynb): ridge regression, LightGBM, SHAP | done |
 | 2b | [Learning from many cities](notebooks/02b_many_cities.ipynb): one log-scale model trained on 17 cities | done |
 | 3 | [The 2020 lockdown as a natural experiment](notebooks/03_lockdown_natural_experiment.ipynb): weather-based counterfactual, placebo test, forecasting under shift | done |
-| 4 | [Streamlit dashboard](app/dashboard.py): replay of daily forecasts for 17 cities, accuracy table, lockdown counterfactuals | done |
+| 4 | [Interactive web app](web/): React + D3 replay of daily forecasts for 17 cities, accuracy, lockdown counterfactuals (a simpler [Streamlit version](app/dashboard.py) is kept too) | done |
 
 ## Findings so far
 
@@ -39,12 +39,27 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m streamlit run app\dashboard.py
 ```
 
+### Web app
+
+The web app is a static React + TypeScript site that reads precomputed JSON from `web/public/data/` (committed, about 170 kB), so it needs no server.
+
+```text
+cd web
+npm install
+npm run dev
+```
+
+`npm run build` writes a deployable static site to `web/dist/`. To regenerate the data after changing a model, run `.venv\Scripts\python -m aqi.export_web` with `PYTHONPATH=src`.
+
+Features: a sticky city and date control with a day-by-day replay, the forecast against observation and persistence with CPCB category bands, a heatmap of a year of air in all 17 cities, a per-city accuracy comparison, the lockdown counterfactual and placebo test, and light and dark themes. Every chart has hover details and a table view. Category colours use a single-hue ramp validated for colour-vision deficiency and are always paired with the category name.
+
 The dashboard's first start downloads the data and precomputes forecasts for every city (several minutes, mostly waiting on the weather API's rate limit). Later starts read the cached results from `data/processed/`.
 
 ## Layout
 
 ```text
 notebooks/      analysis notebooks, saved with outputs
+web/            React + D3 web app (static)
 app/            Streamlit dashboard
 src/aqi/        data loading, features, walk-forward evaluation, counterfactuals
 data/raw/       downloaded data, not in git
