@@ -10,7 +10,7 @@ Can tomorrow's PM2.5 level in Kolkata be forecast more accurately than "tomorrow
 | 2 | [Forecasting models](notebooks/02_forecasting_models.ipynb): ridge regression, LightGBM, SHAP | done |
 | 2b | [Learning from many cities](notebooks/02b_many_cities.ipynb): one log-scale model trained on 17 cities | done |
 | 3 | [The 2020 lockdown as a natural experiment](notebooks/03_lockdown_natural_experiment.ipynb): weather-based counterfactual, placebo test, forecasting under shift | done |
-| 4 | Streamlit dashboard | planned |
+| 4 | [Streamlit dashboard](app/dashboard.py): replay of daily forecasts for 17 cities, accuracy table, lockdown counterfactuals | done |
 
 ## Findings so far
 
@@ -21,6 +21,7 @@ Can tomorrow's PM2.5 level in Kolkata be forecast more accurately than "tomorrow
 - **Part 2:** with only one training winter, no model beats persistence. Ridge regression ties with it (MAE 13.13), and LightGBM is significantly worse (MAE 15.79, bootstrap 95% CI excludes zero). The models do cut error by about a quarter on days with large swings, but over-predict movement on calm days.
 - **Part 2b:** one LightGBM model trained on 17 Indian cities on the log scale **beats persistence by 11%** on Kolkata (MAE 11.55 µg/m³, bootstrap 95% CI −2.04 to −0.87, bias −0.28). With the forecast day's weather as a stand-in for a weather forecast, the gain reaches 15%. More winters mattered more than picking cities with a similar climate.
 - **Part 3:** against a weather-based counterfactual, the lockdown cut Kolkata's NO₂ by 67% and PM2.5 by 44%. A placebo test on 2019 shows that PM2.5 was already falling year on year (median −20% across cities), so the conservative cross-city estimate is −21% for PM2.5 and −37% for NO₂. NO₂ fell immediately; PM2.5 lagged. The pooled forecaster stayed slightly ahead of persistence during the shift (MAE 3.94 against 4.09).
+- **Across all 17 cities**, the same pooled model has a lower MAE than persistence in every city over the winter test period, and in 16 of 17 during the lockdown (single walk-forward run, without per-city significance tests).
 
 ## Data
 
@@ -35,12 +36,17 @@ Both are downloaded automatically into `data/raw/` (not committed) the first tim
 py -3.12 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python -m jupyter lab
+.venv\Scripts\python -m streamlit run app\dashboard.py
 ```
+
+The dashboard's first start downloads the data and precomputes forecasts for every city (several minutes, mostly waiting on the weather API's rate limit). Later starts read the cached results from `data/processed/`.
 
 ## Layout
 
 ```text
 notebooks/      analysis notebooks, saved with outputs
+app/            Streamlit dashboard
 src/aqi/        data loading, features, walk-forward evaluation, counterfactuals
 data/raw/       downloaded data, not in git
+data/processed/ precomputed dashboard data, not in git
 ```

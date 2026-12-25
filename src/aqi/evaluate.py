@@ -52,7 +52,7 @@ def walk_forward_pooled(make_model, X, y, anchor, test_city="Kolkata", train_cit
     cities = X.index.get_level_values("City")
     in_train = cities.isin(train_cities) if train_cities is not None else np.ones(len(X), dtype=bool)
     usable = in_train & y.notna().to_numpy() & anchor.notna().to_numpy()
-    test_rows = cities == test_city
+    test_rows = cities == test_city if test_city else np.ones(len(X), dtype=bool)
     origin_start, origin_end = start - day, end - day
     boundaries = [origin_start, *pd.date_range(origin_start + day, origin_end, freq="MS")]
     forecasts = []
@@ -64,5 +64,7 @@ def walk_forward_pooled(make_model, X, y, anchor, test_city="Kolkata", train_cit
         model = make_model().fit(X[train], (y - anchor)[train])
         test = test_rows & (dates >= month_start) & (dates <= month_end)
         prediction = np.expm1(model.predict(X[test]) + anchor[test].to_numpy())
-        forecasts.append(pd.Series(prediction, index=dates[test] + day).clip(lower=0))
+        index = pd.MultiIndex.from_arrays([cities[test], dates[test] + day], names=["City", "Date"])
+        series = pd.Series(prediction, index=index).clip(lower=0)
+        forecasts.append(series.droplevel("City") if test_city else series)
     return pd.concat(forecasts)
