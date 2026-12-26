@@ -575,13 +575,17 @@ h2 { font-size: clamp(30px, 3.6vw, 46px); letter-spacing: -0.035em; font-weight:
 }
 .update-card { margin-top: 20px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 24px; align-items: center; }
 .update-bars { display: grid; gap: 12px; }
-.update-row { display: grid; grid-template-columns: minmax(0, 1fr) 90px; grid-template-areas: "label label" "bar val" "cat cat"; gap: 4px 12px; align-items: center; font-size: 13.5px; }
-.update-label { grid-area: label; }
-.update-bar { grid-area: bar; height: 10px; }
-.update-val { grid-area: val; text-align: right; font-size: 13px; }
-.update-cat { grid-area: cat; font-size: 12px; color: var(--ink-2); }
 @media (max-width: 1000px) { .update-card { grid-template-columns: 1fr; } }
 @media (max-width: 560px) {
   .live-list button { grid-template-columns: minmax(0, 1fr) 34px 96px; }
   .live-list .live-bar { display: none; }
 }
+.update-group { display: grid; gap: 6px; }
+.update-group .update-label { margin: 0; font-weight: 600; font-size: 13.5px; }
+.update-row2 { display: grid; grid-template-columns: 150px minmax(0, 1fr) 84px 130px; gap: 10px; align-items: center; font-size: 13px; }
+.update-name { color: var(--ink-2); }
+.tomorrow-basis { margin: 0; font-size: 12px; color: var(--ink-2); }
+@media (max-width: 560px) { .update-row2 { grid-template-columns: 112px minmax(0, 1fr) 82px; } .update-row2 .update-cat { display: none; } .update-row2 .live-bar { display: block; } }
+.update-bar { height: 10px; }
+.update-val { text-align: right; font-size: 13px; white-space: nowrap; }
+.update-cat { font-size: 12px; color: var(--ink-2); white-space: nowrap; }

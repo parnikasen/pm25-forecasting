@@ -86,6 +86,11 @@ export function TodayPanel({ live, name, onName }: { live: Live; name: string; o
           <Chip value={tomorrow.predicted} large />
         </div>
         <p className="tomorrow-advice">{ADVICE[cat]}</p>
+        {tomorrow.based_on && (
+          <p className="tomorrow-basis">
+            Based on station readings up to {fmtDay(tomorrow.based_on, { day: "numeric", month: "short" })}, {tomorrow.days_ahead} day{(tomorrow.days_ahead ?? 1) > 1 ? "s" : ""} ahead, plus the weather forecast.
+          </p>
+        )}
       </div>
       <p className="today-unit">Numbers are fine dust and smoke (PM2.5) in micrograms per cubic metre of air, averaged over a day. Lower is better.</p>
     </div>
@@ -170,7 +175,7 @@ export function TrackSection({ live, check, name, onName }: { live: Live; check:
             </p>
           </div>
         </div>
-        {check && <UpdateCard live={live} check={check} />}
+        {check?.horizons && <UpdateCard live={live} check={check} />}
         <p className="source-note">
           Measurements are daily averages across up to 15 official monitors per city (Central Pollution Control Board and state boards, plus US Embassy monitors), collected through OpenAQ. They reach us a day or two late, and days with less than half their hours reported are marked as partial and left out of the scores. Smaller cities have only one or two monitors. Updated {new Date(live.generated).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST.
         </p>
@@ -349,30 +354,34 @@ export function RecentSection({ live, name, onName }: { live: Live; name: string
 }
 
 function UpdateCard({ live, check }: { live: Live; check: ModelCheck }) {
-  const row = (m: string) => check.rows.find((r) => r.model === m);
-  const bars = [
-    { label: "This model: station readings since 2015, plus weather and CAMS", r: row(check.live_model ?? ""), color: "var(--forecast)" },
-    { label: "Guessing \u201ctomorrow will be like today\u201d", r: row("Same as today"), color: "var(--ink-3)" },
-    { label: "Previous version, trained on CAMS model estimates", r: row("CAMS-trained (current live)"), color: "var(--persistence)" },
-  ].filter((b) => b.r) as { label: string; r: ModelCheck["rows"][number]; color: string }[];
-  const max = Math.max(...bars.map((b) => b.r.error));
+  const max = Math.max(...check.horizons.map((h) => h.guess.error));
   return (
     <div className="card update-card">
       <div>
         <p className="card-title">How the model was checked</p>
         <p className="card-sub" style={{ maxWidth: 560 }}>
-          The model re-learns from real station readings ({fmtDay(live.training.start, { month: "long", year: "numeric" })} to {fmtDay(live.training.end, { day: "numeric", month: "long" })}) each time it runs. To test it fairly, it was trained without the days from {fmtDay(check.start, { day: "numeric", month: "short" })} to {fmtDay(check.end, { day: "numeric", month: "short" })}, then asked to forecast them for all {live.cities.length} cities and compared with what the monitors measured. Shorter bars are better. The test used the weather that actually followed in place of a weather forecast, so live results may be slightly worse.
+          The model re-learns from real station readings ({fmtDay(live.training.start, { month: "long", year: "numeric" })} to {fmtDay(live.training.end, { day: "numeric", month: "long" })}) each time it runs. Station data arrives a day or two late, so there are separate models for 1, 2 and 3 days ahead. To test them fairly, they were trained without the days from {fmtDay(check.start, { day: "numeric", month: "short" })} to {fmtDay(check.end, { day: "numeric", month: "short" })}, then compared with what the monitors measured in all {live.cities.length} cities. Shorter bars are better. The test used the weather that actually followed in place of a forecast, so live results may be slightly worse.
         </p>
       </div>
       <div className="update-bars">
-        {bars.map((b) => (
-          <div key={b.label} className="update-row">
-            <span className="update-label">{b.label}</span>
-            <span className="live-bar update-bar">
-              <span style={{ width: `${(b.r.error / max) * 100}%`, background: b.color }} />
-            </span>
-            <span className="mono update-val">off by {b.r.error.toFixed(1)}</span>
-            <span className="update-cat">right category {Math.round(b.r.right_category * 100)}%</span>
+        {check.horizons.map((h) => (
+          <div key={h.days_ahead} className="update-group">
+            <p className="update-label">
+              {h.days_ahead} day{h.days_ahead > 1 ? "s" : ""} ahead
+            </p>
+            {[
+              { label: "This model", r: h.model, color: "var(--forecast)" },
+              { label: "\u201cSame as today\u201d guess", r: h.guess, color: "var(--ink-3)" },
+            ].map((b) => (
+              <div key={b.label} className="update-row2">
+                <span className="update-name">{b.label}</span>
+                <span className="live-bar update-bar">
+                  <span style={{ width: `${(b.r.error / max) * 100}%`, background: b.color }} />
+                </span>
+                <span className="mono update-val">off by {b.r.error.toFixed(1)}</span>
+                <span className="update-cat">{Math.round(b.r.right_category * 100)}% right category</span>
+              </div>
+            ))}
           </div>
         ))}
       </div>
