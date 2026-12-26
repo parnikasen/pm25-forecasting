@@ -49,7 +49,7 @@ export interface LockdownData {
 
 export type LiveDay = { date: string; predicted: number; actual: number | null; yesterday: number | null; provisional?: boolean; based_on?: string; days_ahead?: number };
 export type LiveStats = { days: number; model_error: number; same_as_yesterday_error: number; category_hits: number };
-export type LiveCity = { city: string; days: LiveDay[]; stats: LiveStats | null; cams_tomorrow: number | null };
+export type LiveCity = { city: string; days: LiveDay[]; stats: LiveStats | null; cams_tomorrow?: number | null; live_feed?: { updated: string; stations: number } | null };
 export type ModelCheck = { start: string; end: string; live_model?: string; horizons: { days_ahead: number; points: number; guess: { error: number; right_category: number }; model: { error: number; right_category: number } }[] };
 export type Live = { training: { start: string; end: string; track_cutoff: string }; generated: string; today: string; today_complete: boolean; overall: LiveStats; cities: LiveCity[]; history: { start: string; cities: Record<string, Num[]> } };
 

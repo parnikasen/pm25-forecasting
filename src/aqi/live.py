@@ -12,6 +12,7 @@ from aqi.evaluate import BANDS
 from aqi.improve import BEST_FEATURES, BEST_PARAMS, FEATURE_SETS, BASE_PARAMS, dataset, reliable
 from aqi.recent import POLLUTANT_MAP
 from aqi.stations import load_station_pm25
+from aqi.cpcb_now import city_now, snapshot
 import lightgbm as lgb
 
 HORIZONS = (1, 2, 3)
@@ -156,8 +157,21 @@ def run():
     models, columns = train_models(archive, today)
     live = fetch_recent(past_days=7)
     frames = {city: extend(data.loc[city], live[city], tomorrow) for city in CITIES}
+    feed = {}
+    try:
+        current = city_now(snapshot())
+    except Exception as error:
+        print("CPCB live feed unavailable:", error)
+        current = pd.DataFrame()
+    for city, row in current.iterrows():
+        if row["updated"].normalize() == today and row["updated"].hour >= 12 and pd.isna(frames[city]["PM2.5"].get(today)):
+            frames[city].loc[today, "PM2.5"] = row["pm25"]
+            frames[city].loc[today, "pm25_coverage"] = np.nan
+            feed[city] = {"updated": row["updated"].strftime("%Y-%m-%dT%H:%M"), "stations": int(row["stations"])}
     X, _ = dataset(pd.concat(frames, names=["City", "Date"]), HORIZONS)
     rows = [forecast_city(models, columns, city, frame, X, today) for city, frame in frames.items()]
+    for r in rows:
+        r["live_feed"] = feed.get(r["city"])
     rows = [r for r in rows if r["days"] and r["days"][-1]["date"] > today.strftime("%Y-%m-%d")]
     rows.sort(key=lambda r: -r["days"][-1]["predicted"])
     scored = [r["stats"] for r in rows if r["stats"]]

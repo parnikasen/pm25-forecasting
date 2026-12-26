@@ -57,7 +57,7 @@ export function TodayPanel({ live, name, onName }: { live: Live; name: string; o
               <Chip value={latest.predicted} />
             </div>
             <div className="tile today-tile">
-              <p className="tt-label">Measured at stations{latest.provisional ? " (partial day)" : ""}</p>
+              <p className="tt-label">{isToday && city.live_feed ? `Measured so far today` : `Measured at stations${latest.provisional ? " (partial day)" : ""}`}</p>
               <p className="tt-date">{fmtDay(latest.date)}</p>
               <p className="tt-num mono">{Math.round(latest.actual!)}</p>
               <Chip value={latest.actual!} />
@@ -65,8 +65,9 @@ export function TodayPanel({ live, name, onName }: { live: Live; name: string; o
           </div>
           {gap != null && (
             <p className="today-gap">
-              On {when}, the prediction was {Math.abs(Math.round(gap))} {gap > 0 ? "below" : "above"} what the monitors measured
+              {isToday ? "So far today" : `On ${when}`}, the prediction was {Math.abs(Math.round(gap))} {gap > 0 ? "below" : "above"} what the monitors measured
               {categoryOf(latest.predicted) === categoryOf(latest.actual!) ? ", and in the right category." : ", in a different category."}
+              {isToday && city.live_feed ? ` Today's figure is the average of the last 24 hours up to ${city.live_feed.updated.slice(11, 16)}, from ${city.live_feed.stations} official monitor${city.live_feed.stations > 1 ? "s" : ""} on the CPCB live feed, so it may still change.` : ""}
               {!isToday && today ? ` Today's forecast is ${Math.round(today.predicted)} (${CATEGORIES[categoryOf(today.predicted)].name}); its measurement arrives in a day or two.` : ""}
             </p>
           )}
@@ -177,7 +178,7 @@ export function TrackSection({ live, check, name, onName }: { live: Live; check:
         </div>
         {check?.horizons && <UpdateCard live={live} check={check} />}
         <p className="source-note">
-          Measurements are daily averages across up to 15 official monitors per city (Central Pollution Control Board and state boards, plus US Embassy monitors), collected through OpenAQ. They reach us a day or two late, and days with less than half their hours reported are marked as partial and left out of the scores. Smaller cities have only one or two monitors. Updated {new Date(live.generated).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST.
+          Measurements are daily averages across up to 15 official monitors per city (Central Pollution Control Board and state boards, plus US Embassy monitors), collected through OpenAQ. They reach OpenAQ a day or two late, so today's value comes from the Central Pollution Control Board's live feed (the 24-hour average up to the latest hour, converted from the AQI scale back to µg/m³). Today's value and days with less than half their hours reported are marked as partial and left out of the scores. Smaller cities have only one or two monitors. Updated {new Date(live.generated).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST.
         </p>
       </div>
     </section>
