@@ -47,10 +47,10 @@ export interface LockdownData {
   effects: Effect[];
 }
 
-export type LiveDay = { date: string; predicted: number; actual: number | null; yesterday: number | null };
+export type LiveDay = { date: string; predicted: number; actual: number | null; yesterday: number | null; provisional?: boolean };
 export type LiveStats = { days: number; model_error: number; same_as_yesterday_error: number; category_hits: number };
 export type LiveCity = { city: string; days: LiveDay[]; stats: LiveStats | null; cams_tomorrow: number | null };
-export type ModelCheck = { start: string; end: string; points: number; rows: { model: string; error: number; right_category: number; kolkata_error: number; kolkata_right_category: number }[] };
+export type ModelCheck = { start: string; end: string; points: number; live_model?: string; rows: { model: string; error: number; right_category: number; kolkata_error: number; kolkata_right_category: number }[] };
 export type Live = { training: { start: string; end: string; track_cutoff: string }; generated: string; today: string; today_complete: boolean; overall: LiveStats; cities: LiveCity[]; history: { start: string; cities: Record<string, Num[]> } };
 
 export interface Loaded {

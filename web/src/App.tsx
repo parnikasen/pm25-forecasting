@@ -197,7 +197,7 @@ interface HeroProps {
 
 function Hero({ live, name, onName, city, day, start, reduced }: HeroProps) {
   const parts = live ? liveParts(live, name) : null;
-  const pm = parts ? parts.today?.actual ?? parts.tomorrow.predicted : city.observed[day] ?? city.forecast[day];
+  const pm = parts ? parts.latest?.actual ?? parts.tomorrow.predicted : city.observed[day] ?? city.forecast[day];
   const smog = pm == null ? 0.3 : Math.max(0.04, Math.min(0.92, pm / 190));
   return (
     <section className="hero" id="top">
@@ -218,7 +218,7 @@ function Hero({ live, name, onName, city, day, start, reduced }: HeroProps) {
             </span>
           </h1>
           <p className="lede rise" style={{ "--d": "320ms" } as React.CSSProperties}>
-            A machine-learning model that predicts how much fine dust and smoke will be in the air tomorrow. This is the kind of pollution, called PM2.5, that does the most harm to lungs and hearts. Here is what it predicted for today, what actually happened, and what it expects tomorrow.
+            A machine-learning model that predicts how much fine dust and smoke will be in the air tomorrow. This is the kind of pollution, called PM2.5, that does the most harm to lungs and hearts. Here is what it predicted for the latest day, what the monitors actually measured, and what it expects tomorrow.
           </p>
           <div className="hero-actions rise" style={{ "--d": "430ms" } as React.CSSProperties}>
             <Magnetic>
@@ -233,7 +233,7 @@ function Hero({ live, name, onName, city, day, start, reduced }: HeroProps) {
             </Magnetic>
           </div>
           <p className="hero-hint rise" style={{ "--d": "560ms" } as React.CSSProperties}>
-            The haze behind this text follows today's pollution in {parts ? parts.city.city : city.name}. Move your cursor to clear it, or click for a gust.
+            The haze behind this text follows the latest measured pollution in {parts ? parts.city.city : city.name}. Move your cursor to clear it, or click for a gust.
           </p>
         </div>
         {live ? (
@@ -293,7 +293,7 @@ function ScienceIntro({ forecasts, lockdown }: { forecasts: City[]; lockdown: Lo
             How the model was built <span className="display">and tested</span>
           </h2>
           <p className="lede">
-            Everything below is about how the model was built and checked, not about today's air. Why 2019–20? The model learned from India's official ground-station records, and the public dataset of those records runs from 2015 to July 2020. So the model's exam was the last year of that data: it was shown 2015 to mid-2019, then asked to forecast July 2019 to July 2020 one day at a time, and its answers were compared with what the stations measured. The sections below show that exam in detail and use some technical terms. The live forecast at the top uses the same method, retrained every day on 2022–2026 data so it keeps up with how cities have changed.
+            Everything below is about how the model was built and checked, not about today's air. Why 2019–20? The model learned from India's official ground-station records, and the public dataset of those records runs from 2015 to July 2020. So the model's exam was the last year of that data: it was shown 2015 to mid-2019, then asked to forecast July 2019 to July 2020 one day at a time, and its answers were compared with what the stations measured. The sections below show that exam in detail and use some technical terms. The live forecast at the top uses the same method, retrained on every run with station readings up to the latest day, so it keeps up with how cities have changed.
           </p>
         </div>
         <div className="tiles science-tiles">
@@ -731,7 +731,7 @@ function MethodSection() {
     { num: "Part 2", title: "One city is not enough", text: "Trained on Kolkata's single winter, every model over-predicted the cleaner test winter. LightGBM lost to persistence; ridge only tied.", metric: "15.79", unit: "LightGBM MAE", link: "02_forecasting_models.ipynb" },
     { num: "Part 2b", title: "Learn from 17 cities", text: "On a log scale, relative changes are comparable across cities. Up to five winters per city removed the bias.", metric: "11.55", unit: "MAE, −11%", link: "02b_many_cities.ipynb" },
     { num: "Part 3", title: "Test it on a shock", text: "The lockdown cut Kolkata's NO₂ by two thirds against a weather counterfactual. A 2019 placebo keeps the PM2.5 estimate honest.", metric: "−67%", unit: "NO₂, Kolkata", link: "03_lockdown_natural_experiment.ipynb" },
-    { num: "Part 4", title: "Go live", text: "Retrained on 2022–2026 data each time it runs, then forecasts tomorrow for all 17 cities. Its recent data is CAMS estimates, so the live scores are provisional until real station readings replace them.", metric: "Daily", unit: "retraining", link: "../src/aqi/live.py" },
+    { num: "Part 4", title: "Go live", text: "A first version trained on CAMS model estimates missed Diwali and was twice as far off as guessing. Retrained on real station readings from 2015 to now, it beats the guess again.", metric: "11.6", unit: "MAE vs 12.8", link: "../src/aqi/live.py" },
   ];
   return (
     <section className="section" id="method">
@@ -784,7 +784,8 @@ function Footer() {
         <div>
           <h4>Data</h4>
           <p>Pollution, 2015–2020: Central Pollution Control Board station readings, compiled in the Kaggle dataset “Air Quality Data in India (2015–2020)”.</p>
-          <p>Pollution, 2022 onwards: Copernicus Atmosphere Monitoring Service (CAMS) model estimates via Open-Meteo. These are not measurements and read well below the stations in winter.</p>
+          <p>Pollution, July 2020 onwards: official CPCB, state-board and US Embassy monitors via OpenAQ, averaged per city.</p>
+          <p>CAMS atmospheric model estimates (via Open-Meteo) are used only as an extra model input, never as the measured value.</p>
           <p>Weather: Open-Meteo (ERA5 reanalysis for past days, weather models for tomorrow), one point per city.</p>
         </div>
       </div>

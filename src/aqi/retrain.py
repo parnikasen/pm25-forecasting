@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pandas as pd
 
-from aqi.data import CITIES, ROOT, load_cities
+from aqi.data import CITIES, ROOT
 from aqi.evaluate import BANDS
 from aqi.features import build_pooled, feature_groups
 from aqi.models import lightgbm
@@ -29,57 +29,72 @@ def predict(model, X, columns):
     return np.expm1(model.predict(X[columns]) + X["pm25_lag0"].to_numpy())
 
 
-def pooled():
-    Xs, ys = build_pooled(load_cities(), CITIES)
-    Xr, yr = build_pooled(load_recent(), CITIES)
-    return Xs, ys, Xr, yr
+def add_cams(X, data):
+    for col in ["PM2.5", "PM10", "NO2", "CO"]:
+        X[f"cams_{col.lower()}"] = np.log1p(data[f"cams_{col}"].clip(lower=0)).reindex(X.index).to_numpy()
+    return X
 
 
-def combined(Xs, ys, Xr, yr):
-    X = pd.concat([Xs.assign(cams=0), Xr.assign(cams=1)])
-    y = pd.concat([ys, yr])
-    return X, y
+def pooled_stations(data=None):
+    from aqi.combined import load_combined
+    data = (load_combined() if data is None else data).copy()
+    data.loc[data["pm25_coverage"].fillna(0) < 50, "PM2.5"] = np.nan
+    X, y = build_pooled(data, CITIES)
+    return add_cams(X, data), y
 
 
-def compare(holdout_days=60):
-    Xs, ys, Xr, yr = pooled()
-    columns = columns_for(Xs)
-    dates = Xr.index.get_level_values("Date")
-    cutoff = dates.max() - pd.Timedelta(days=holdout_days)
-    train = dates < cutoff
-    test = (dates >= cutoff) & yr.notna().to_numpy() & Xr["pm25_lag0"].notna().to_numpy()
-    actual = np.expm1(yr[test].to_numpy())
-    X_test = Xr[test]
-    Xc, yc = combined(Xs, ys, Xr[train], yr[train])
-    predictions = {
-        "Same as today": np.expm1(X_test["pm25_lag0"].to_numpy()),
-        "Station data only (current)": predict(fit(Xs, ys, columns), X_test, columns),
-        "Station + recent data": predict(fit(Xc, yc, columns + ["cams"]), X_test.assign(cams=1), columns + ["cams"]),
-        "Recent data only": predict(fit(Xr[train], yr[train], columns), X_test, columns),
+def station_columns(X):
+    groups = feature_groups(X.columns)
+    base = [c for c in groups["pollution"] if c.startswith("pm25_")] + groups["calendar"] + groups["weather today"] + ["latitude"]
+    cams = [c for c in X.columns if c.startswith("cams_")]
+    return {
+        "Stations": base,
+        "Stations + CAMS": base + cams,
+        "Stations + tomorrow's weather": base + groups["weather tomorrow"],
+        "Stations + CAMS + tomorrow's weather": base + cams + groups["weather tomorrow"],
     }
+
+
+def compare_stations(holdout_days=60):
+    X, y = pooled_stations()
+    dates = X.index.get_level_values("Date")
+    cutoff = pd.Timestamp.now().normalize() - pd.Timedelta(days=holdout_days + 1)
+    train = dates < cutoff
+    test = (dates >= cutoff) & y.notna().to_numpy() & X["pm25_lag0"].notna().to_numpy()
+    actual = np.expm1(y[test].to_numpy())
+    X_test = X[test]
+    predictions = {"Same as today": np.expm1(X_test["pm25_lag0"].to_numpy())}
+    Xr, yr = build_pooled(load_recent(), CITIES)
+    cams_cols = columns_for(Xr)
+    rtrain = Xr.index.get_level_values("Date") < cutoff
+    cams_model = fit(Xr[rtrain], yr[rtrain], cams_cols)
+    aligned = Xr.reindex(X_test.index)
+    ok = aligned["pm25_lag0"].notna().to_numpy()
+    cams_pred = np.full(len(X_test), np.nan)
+    cams_pred[ok] = predict(cams_model, aligned[ok], cams_cols)
+    predictions["CAMS-trained (current live)"] = cams_pred
+    for name, cols in station_columns(X).items():
+        predictions[name] = predict(fit(X[train], y[train], cols), X_test, cols)
     cities = X_test.index.get_level_values("City")
     rows = []
     for name, pred in predictions.items():
-        error = np.abs(pred - actual)
-        hits = band(pred) == band(actual)
-        kolkata = cities == "Kolkata"
-        rows.append({
-            "model": name,
-            "error": error.mean(),
-            "right_category": hits.mean(),
-            "kolkata_error": error[kolkata].mean(),
-            "kolkata_right_category": hits[kolkata].mean(),
-        })
-    table = pd.DataFrame(rows).set_index("model")
-    return table, {"start": cutoff + pd.Timedelta(days=1), "end": dates.max() + pd.Timedelta(days=1), "points": int(test.sum())}
+        mask = ~np.isnan(pred)
+        error = np.abs(pred - actual)[mask]
+        hits = (band(pred[mask]) == band(actual[mask]))
+        k = (cities == "Kolkata")[mask]
+        rows.append({"model": name, "points": int(mask.sum()), "error": error.mean(), "right_category": hits.mean(), "bias": (pred - actual)[mask].mean(), "kolkata_error": error[k].mean(), "kolkata_right_category": hits[k].mean()})
+    return pd.DataFrame(rows).set_index("model"), {"start": cutoff + pd.Timedelta(days=1), "end": dates[test].max() + pd.Timedelta(days=1), "points": int(test.sum())}
+
+
+LIVE_MODEL = "Stations + CAMS + tomorrow's weather"
 
 
 if __name__ == "__main__":
-    table, info = compare()
+    table, info = compare_stations()
     print(info)
     print(table.round(3).to_string())
     payload = {
-        "start": info["start"].strftime("%Y-%m-%d"), "end": (info["end"] - pd.Timedelta(days=1)).strftime("%Y-%m-%d"), "points": info["points"],
+        "start": info["start"].strftime("%Y-%m-%d"), "end": info["end"].strftime("%Y-%m-%d"), "points": info["points"], "live_model": LIVE_MODEL,
         "rows": [{"model": m, **{k: round(float(v), 3) for k, v in r.items()}} for m, r in table.iterrows()],
     }
     (ROOT / "web" / "public" / "data" / "model_check.json").write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")

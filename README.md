@@ -11,7 +11,7 @@ Can tomorrow's PM2.5 level in Kolkata be forecast more accurately than "tomorrow
 | 2b | [Learning from many cities](notebooks/02b_many_cities.ipynb): one log-scale model trained on 17 cities | done |
 | 3 | [The 2020 lockdown as a natural experiment](notebooks/03_lockdown_natural_experiment.ipynb): weather-based counterfactual, placebo test, forecasting under shift | done |
 | 4 | [Interactive web app](web/): React + D3 replay of daily forecasts for 17 cities, accuracy, lockdown counterfactuals (a simpler [Streamlit version](app/dashboard.py) is kept too) | done |
-| 5 | [Live forecast](src/aqi/live.py): next-day forecasts for all 17 cities from a model retrained daily on 2022–2026 data ([comparison](src/aqi/retrain.py)), shown at the top of the web app | done |
+| 5 | [Live forecast](src/aqi/live.py): next-day forecasts for all 17 cities from a model retrained on station readings from 2015 to now ([fair test](src/aqi/retrain.py)), shown at the top of the web app | done |
 
 ## Findings
 
@@ -24,12 +24,13 @@ Can tomorrow's PM2.5 level in Kolkata be forecast more accurately than "tomorrow
 - **Part 3:** against a weather-based counterfactual, the lockdown cut Kolkata's NO₂ by 67% and PM2.5 by 44%. A placebo test on 2019 shows that PM2.5 was already falling year on year (median −20% across cities), so the conservative cross-city estimate is −21% for PM2.5 and −37% for NO₂. NO₂ fell immediately; PM2.5 lagged. The pooled forecaster stayed slightly ahead of persistence during the shift (MAE 3.94 against 4.09).
 - **Across all 17 cities**, the same pooled model has a lower MAE than persistence in every city over the winter test period, and in 16 of 17 during the lockdown (single walk-forward run, without per-city significance tests).
 
-- **Live forecast:** retrained on 2022–2026 data, the model beat persistence on 60 held-out days across the 17 cities (MAE 14.38 against 15.64). These scores are measured against CAMS model estimates, not station readings, so they are provisional: CAMS reads roughly half the station level in Delhi's winters and misses spikes such as Diwali fireworks (97 µg/m³ on Diwali 2026, where past Diwalis show 300–420 at the stations). Replacing CAMS with station readings is the next step.
+- **Live forecast:** trained on station readings from 2015 to now, the model beats persistence on 60 held-out days across the 17 cities, graded against the monitors (MAE 11.60 against 12.79, right category 74% against 70%; in Kolkata 9.88 against 12.88). An earlier version trained on CAMS model estimates was twice as far off; see below.
 
 ## Data
 
 - **Pollution, 2015–2020:** *Air Quality Data in India (2015–2020)* on Kaggle (`rohanrao/air-quality-data-in-india`), compiled from CPCB station readings. Kolkata: 10 Apr 2018 – 1 Jul 2020, 7 WBPCB stations.
-- **Pollution, 2022 onwards:** [Open-Meteo air quality API](https://open-meteo.com/en/docs/air-quality-api), which serves CAMS global model estimates (about 40 km grid). Used only for the live forecast.
+- **Pollution, July 2020 onwards:** [OpenAQ](https://openaq.org/) daily averages from official CPCB, state-board and US Embassy monitors (free API key needed).
+- **CAMS estimates, 2022 onwards:** [Open-Meteo air quality API](https://open-meteo.com/en/docs/air-quality-api), global atmospheric model estimates on a ~40 km grid. Used only as an extra model input, never as the measured value.
 - **Weather:** [Open-Meteo](https://open-meteo.com/) historical weather (ERA5 reanalysis) and forecast APIs, one point per city (Kolkata: 22.57° N, 88.36° E).
 
 All are downloaded automatically into `data/raw/` (not committed) the first time they are needed.
@@ -62,24 +63,31 @@ Features: an interactive smog field in the hero whose density follows the select
 ```text
 set PYTHONPATH=src
 .venv\Scripts\python -m aqi.live
+.venv\Scripts\python -m aqi.retrain
 ```
 
-Each run retrains the model on every day from September 2022 to yesterday for the 17 cities (CAMS air quality and ERA5 weather from [Open-Meteo](https://open-meteo.com/), free, no key, cached in `data/raw/` and topped up incrementally) and writes `web/public/data/live.json`. For each city it records what the model would have predicted for each of the last 14 days, using a model trained only on data from before that window and inputs from the evening before; what was then measured; today's prediction and reading so far; and tomorrow's forecast. It also scores those two weeks against the "same as today" guess and counts how often the forecast landed in the right air-quality category.
+`aqi.live` needs a free [OpenAQ](https://openaq.org/) API key in a `.env` file at the project root (`OPENAQ_API_KEY=...`, gitignored). Each run:
 
-`python -m aqi.retrain` checks whether retraining on recent data helps. It hides the last 60 days, trains each candidate on everything before them, and forecasts the hidden days for all 17 cities (1,020 forecasts):
+1. Tops up daily PM2.5 from up to 15 official monitors per city (CPCB, state boards and US Embassy monitors) through OpenAQ, from July 2020 on. Low-cost sensors are left out, outlier stations on a given day are dropped, and the city value is the mean of the rest. Together with the Kaggle CPCB data this gives station readings from 2015 to now.
+2. Retrains the model on all reliable station days (at least half the day's hours reported), using recent PM2.5, today's and tomorrow's weather (ERA5 for past days, a weather forecast for tomorrow), the calendar, and CAMS atmospheric model estimates as an extra input.
+3. Writes `web/public/data/live.json`: for each city, the last two weeks of predictions (from a model trained before that window) against measured values, the latest measured day, today's and tomorrow's forecasts, and the last three months of measurements for the heatmap.
 
-| Model | Mean absolute error (µg/m³) | Right category | Kolkata error |
+Station readings reach OpenAQ a day or two late, and recent days are often incomplete. Days with less than half their hours are marked partial: they can feed the forecast as the latest reading but are left out of all scores. Coverage has gaps: for 13 of the 17 cities OpenAQ has no data for 2023–2024, and five small cities have only one or two monitors.
+
+`aqi.retrain` is the fair test. It hides the last 60 days, trains each candidate on everything before them, and forecasts the hidden days for all 17 cities against what the monitors measured (959 city-days, 27 Oct – 23 Dec 2026):
+
+| Model | MAE (µg/m³) | Right category | Kolkata MAE |
 |---|---|---|---|
-| Persistence ("same as today") | 15.64 | 62.4% | 21.14 |
-| 2015–2020 station data only | 14.90 | 64.3% | 20.96 |
-| Station + 2022–2026 data | 14.40 | 65.3% | 19.92 |
-| 2022–2026 data only (used live) | 14.38 | 65.8% | 18.50 |
+| Persistence ("same as today") | 12.79 | 69.8% | 12.88 |
+| Trained on CAMS estimates (earlier live version) | 25.37 | 46.7% | 34.44 |
+| Stations | 11.90 | 71.7% | 11.43 |
+| Stations + CAMS | 11.83 | 71.3% | 11.41 |
+| Stations + tomorrow's weather | 11.75 | 73.8% | 9.87 |
+| **Stations + CAMS + tomorrow's weather (used live)** | **11.60** | **73.6%** | **9.88** |
 
-A 120-day hold-out gives the same ordering. The gain over the station-only model is modest (about 3.5%) but consistent; on the noisier 14-day window shown on the site, the retrained model happened to do slightly worse (18.0 vs 17.5).
+The test uses the weather that actually followed as a stand-in for a weather forecast, so live accuracy may be slightly lower. A 120-day hold-out gives the same ordering.
 
-The web app opens with this: today's prediction against today's reading, tomorrow's forecast with plain health advice, a two-week predicted-against-actual chart, tomorrow across all 17 cities, and an explanation of the categories. The technical sections from the 2019–20 tests follow under "Behind the scenes".
-
-Caveat: the live model learns from and is scored against CAMS estimates, which combine satellite and ground data with an atmospheric model and tend to read lower than Indian ground stations in winter. The numbers are indicative, not official readings. The two-week score is measured against those same CAMS estimates, so it shows how well the model tracks CAMS, not official stations.
+**What went wrong first.** An earlier live version used CAMS atmospheric model estimates as both training data and "actual" values, because the station dataset ended in 2020. CAMS reads about half the station level in Delhi's winters and misses firecracker spikes entirely: on Diwali 2026 (8 November) CAMS gave Delhi 97 µg/m³, while 15 stations averaged 271. Graded against real monitors, that version was twice as far off as persistence. It was replaced with the station-trained model above.
 
 The dashboard's first start downloads the data and precomputes forecasts for every city (several minutes, mostly waiting on the weather API's rate limit). Later starts read the cached results from `data/processed/`.
 
@@ -89,7 +97,7 @@ The dashboard's first start downloads the data and precomputes forecasts for eve
 notebooks/      analysis notebooks, saved with outputs
 web/            React + D3 web app (static)
 app/            Streamlit dashboard
-src/aqi/        data loading, features, walk-forward evaluation, counterfactuals, live forecast
+src/aqi/        data loading, features, walk-forward evaluation, counterfactuals, station data, live forecast
 data/raw/       downloaded data, not in git
 data/processed/ precomputed dashboard data, not in git
 ```

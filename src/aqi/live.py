@@ -6,24 +6,38 @@ import numpy as np
 import pandas as pd
 import requests
 
+from aqi.combined import WEATHER_COLS, load_combined
 from aqi.data import CITIES, DAILY_WEATHER, HOURLY_WEATHER, ROOT
 from aqi.evaluate import BANDS
-from aqi.features import build_log_features, build_pooled
-from aqi.recent import POLLUTANT_MAP, START, load_recent
-from aqi.retrain import columns_for, fit
+from aqi.features import build_log_features
+from aqi.recent import POLLUTANT_MAP
+from aqi.retrain import LIVE_MODEL, add_cams, fit, pooled_stations, station_columns
+from aqi.stations import load_station_pm25
 
 TZ = "Asia/Kolkata"
 OUT = ROOT / "web" / "public" / "data" / "live.json"
 
 
-def train_models(archive, today, days=14):
-    Xr, yr = build_pooled(archive, CITIES)
-    columns = columns_for(Xr)
-    target = Xr.index.get_level_values("Date") + pd.Timedelta(days=1)
+def train_models(data, today, days=14):
+    X, y = pooled_stations(data)
+    columns = station_columns(X)[LIVE_MODEL]
+    target = X.index.get_level_values("Date") + pd.Timedelta(days=1)
     window = today - pd.Timedelta(days=days)
-    track = fit(Xr[target < window], yr[target < window], columns)
-    now = fit(Xr[target < today], yr[target < today], columns)
-    return {"track": track, "now": now, "window": window, "trained_to": (today - pd.Timedelta(days=1)).strftime("%Y-%m-%d")}, columns
+    track = fit(X[target < window], y[target < window], columns)
+    now = fit(X[target < today], y[target < today], columns)
+    first = data["PM2.5"].dropna().index.get_level_values("Date").min()
+    return {"track": track, "now": now, "window": window, "start": first.strftime("%Y-%m-%d"), "trained_to": (today - pd.Timedelta(days=1)).strftime("%Y-%m-%d")}, columns
+
+
+def extend(frame, live, tomorrow):
+    index = pd.date_range(frame.index.min(), tomorrow, freq="D")
+    frame = frame.reindex(index)
+    frame.index.name = "Date"
+    live = live.reindex(index)
+    frame[WEATHER_COLS] = frame[WEATHER_COLS].combine_first(live[WEATHER_COLS])
+    for col in ["PM2.5", "PM10", "NO2", "CO"]:
+        frame[f"cams_{col}"] = frame[f"cams_{col}"].combine_first(live[col])
+    return frame
 
 
 def get_many(url, params):
@@ -75,7 +89,8 @@ def band(value):
 
 
 def forecast_city(models, columns, city, frame, today, days=14):
-    X, _ = build_log_features(frame.loc[:today], CITIES[city][0])
+    X, _ = build_log_features(frame, CITIES[city][0])
+    X = add_cams(X, frame)
     actual = frame["PM2.5"]
     rows = []
     for target in pd.date_range(today - pd.Timedelta(days=days), today + pd.Timedelta(days=1)):
@@ -86,14 +101,15 @@ def forecast_city(models, columns, city, frame, today, days=14):
         model = models["track"] if target < today else models["now"]
         predicted = float(np.expm1(model.predict(row)[0] + row["pm25_lag0"].iloc[0]))
         observed = actual.get(target) if target <= today else None
+        coverage = frame["pm25_coverage"].get(target)
         rows.append({
             "date": target.strftime("%Y-%m-%d"),
             "predicted": round(max(predicted, 0), 1),
             "actual": None if observed is None or pd.isna(observed) else round(float(observed), 1),
             "yesterday": None if pd.isna(actual.get(origin)) else round(float(actual.get(origin)), 1),
+            "provisional": bool(observed is not None and pd.notna(observed) and (pd.isna(coverage) or coverage < 50)),
         })
-    tomorrow = today + pd.Timedelta(days=1)
-    past = [r for r in rows if r["date"] < today.strftime("%Y-%m-%d") and r["actual"] is not None and r["yesterday"] is not None]
+    past = [r for r in rows if r["date"] < today.strftime("%Y-%m-%d") and r["actual"] is not None and r["yesterday"] is not None and not r["provisional"]]
     stats = None
     if past:
         stats = {
@@ -102,38 +118,36 @@ def forecast_city(models, columns, city, frame, today, days=14):
             "same_as_yesterday_error": round(float(np.mean([abs(r["yesterday"] - r["actual"]) for r in past])), 1),
             "category_hits": int(sum(band(r["predicted"]) == band(r["actual"]) for r in past)),
         }
-    return {
-        "city": city,
-        "days": rows,
-        "stats": stats,
-        "cams_tomorrow": round(float(actual[tomorrow]), 1) if tomorrow in actual.index and pd.notna(actual[tomorrow]) else None,
-    }
+    return {"city": city, "days": rows, "stats": stats}
 
 
 def run():
     now = datetime.now(ZoneInfo(TZ))
     today = pd.Timestamp(now.date())
-    archive = load_recent()
-    recent = {city: archive.loc[city].combine_first(frame) for city, frame in fetch_recent().items()}
+    tomorrow = today + pd.Timedelta(days=1)
+    load_station_pm25(end=today.strftime("%Y-%m-%d"))
+    data = load_combined()
+    reliable = data["pm25_coverage"].fillna(0) >= 50
+    archive = data[data.index.get_level_values("Date") < today].copy()
+    archive.loc[~reliable.reindex(archive.index).to_numpy(), "PM2.5"] = np.nan
     models, columns = train_models(archive, today)
-    rows = [forecast_city(models, columns, city, frame, today) for city, frame in recent.items()]
+    live = fetch_recent(past_days=7)
+    frames = {city: extend(data.loc[city], live[city], tomorrow) for city in CITIES}
+    rows = [forecast_city(models, columns, city, frame, today) for city, frame in frames.items()]
     rows = [r for r in rows if r["days"] and r["days"][-1]["date"] > today.strftime("%Y-%m-%d")]
     rows.sort(key=lambda r: -r["days"][-1]["predicted"])
     scored = [r["stats"] for r in rows if r["stats"]]
+    total = sum(s["days"] for s in scored)
     overall = {
-        "days": sum(s["days"] for s in scored),
-        "model_error": round(sum(s["model_error"] * s["days"] for s in scored) / sum(s["days"] for s in scored), 1),
-        "same_as_yesterday_error": round(sum(s["same_as_yesterday_error"] * s["days"] for s in scored) / sum(s["days"] for s in scored), 1),
+        "days": total,
+        "model_error": round(sum(s["model_error"] * s["days"] for s in scored) / total, 1),
+        "same_as_yesterday_error": round(sum(s["same_as_yesterday_error"] * s["days"] for s in scored) / total, 1),
         "category_hits": sum(s["category_hits"] for s in scored),
     }
-    first = max(frame.index.min() for frame in recent.values())
-    span = pd.date_range(first, today - pd.Timedelta(days=1))
+    span = pd.date_range(today - pd.Timedelta(days=92), today - pd.Timedelta(days=1))
     history = {
-        "start": first.strftime("%Y-%m-%d"),
-        "cities": {
-            city: [None if pd.isna(v) else round(float(v), 1) for v in frame["PM2.5"].reindex(span)]
-            for city, frame in recent.items()
-        },
+        "start": span[0].strftime("%Y-%m-%d"),
+        "cities": {city: [None if pd.isna(v) else round(float(v), 1) for v in frame["PM2.5"].reindex(span)] for city, frame in frames.items()},
     }
     payload = {
         "generated": now.isoformat(timespec="minutes"),
@@ -142,7 +156,7 @@ def run():
         "overall": overall,
         "cities": rows,
         "history": history,
-        "training": {"start": START, "end": models["trained_to"], "track_cutoff": (models["window"] - pd.Timedelta(days=1)).strftime("%Y-%m-%d")},
+        "training": {"start": models["start"], "end": models["trained_to"], "track_cutoff": (models["window"] - pd.Timedelta(days=1)).strftime("%Y-%m-%d")},
     }
     OUT.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
     return payload
@@ -153,5 +167,5 @@ if __name__ == "__main__":
     print(result["generated"], len(result["cities"]), "cities", result["overall"])
     for r in result["cities"]:
         d = {x["date"]: x for x in r["days"]}
-        t = d[result["today"]]
-        print(f"{r['city']:<20} today predicted {t['predicted']:>6} actual {t['actual']}  tomorrow {r['days'][-1]['predicted']:>6}  {r['stats']}")
+        t = d.get(result["today"], {})
+        print(f"{r['city']:<20} today predicted {t.get('predicted')} measured {t.get('actual')}  tomorrow {r['days'][-1]['predicted']:>6}  {r['stats']}")

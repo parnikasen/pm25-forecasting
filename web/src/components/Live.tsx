@@ -24,13 +24,16 @@ export function liveParts(live: Live, name: string) {
   const city = live.cities.find((c) => c.city === name) ?? live.cities.find((c) => c.city === "Kolkata") ?? live.cities[0];
   const today = city.days.find((d) => d.date === live.today);
   const tomorrow = city.days[city.days.length - 1];
-  return { city, today, tomorrow };
+  const latest = [...city.days].reverse().find((d) => d.actual != null && d.date <= live.today);
+  return { city, today, tomorrow, latest };
 }
 
 export function TodayPanel({ live, name, onName }: { live: Live; name: string; onName: (n: string) => void }) {
-  const { city, today, tomorrow } = liveParts(live, name);
+  const { city, today, tomorrow, latest } = liveParts(live, name);
   const cat = categoryOf(tomorrow.predicted);
-  const gap = today?.actual != null ? today.actual - today.predicted : null;
+  const isToday = latest?.date === live.today;
+  const when = latest ? (isToday ? "today" : fmtDay(latest.date, { weekday: "long", day: "numeric", month: "short" })) : "";
+  const gap = latest?.actual != null ? latest.actual - latest.predicted : null;
   return (
     <div className="today-panel">
       <div className="today-top">
@@ -44,37 +47,32 @@ export function TodayPanel({ live, name, onName }: { live: Live; name: string; o
           ))}
         </select>
       </div>
-      <div className="today-pair">
-        <div className="tile today-tile">
-          <p className="tt-label">Predicted for today</p>
-          <p className="tt-date">{fmtDay(live.today)}</p>
-          {today ? (
-            <>
-              <p className="tt-num mono">{Math.round(today.predicted)}</p>
-              <Chip value={today.predicted} />
-            </>
-          ) : (
-            <p className="muted">No prediction</p>
+      {latest ? (
+        <>
+          <div className="today-pair">
+            <div className="tile today-tile">
+              <p className="tt-label">Predicted for {isToday ? "today" : "the latest day"}</p>
+              <p className="tt-date">{fmtDay(latest.date)}</p>
+              <p className="tt-num mono">{Math.round(latest.predicted)}</p>
+              <Chip value={latest.predicted} />
+            </div>
+            <div className="tile today-tile">
+              <p className="tt-label">Measured at stations{latest.provisional ? " (partial day)" : ""}</p>
+              <p className="tt-date">{fmtDay(latest.date)}</p>
+              <p className="tt-num mono">{Math.round(latest.actual!)}</p>
+              <Chip value={latest.actual!} />
+            </div>
+          </div>
+          {gap != null && (
+            <p className="today-gap">
+              On {when}, the prediction was {Math.abs(Math.round(gap))} {gap > 0 ? "below" : "above"} what the monitors measured
+              {categoryOf(latest.predicted) === categoryOf(latest.actual!) ? ", and in the right category." : ", in a different category."}
+              {!isToday && today ? ` Today's forecast is ${Math.round(today.predicted)} (${CATEGORIES[categoryOf(today.predicted)].name}); its measurement arrives in a day or two.` : ""}
+            </p>
           )}
-        </div>
-        <div className="tile today-tile">
-          <p className="tt-label">Estimated today{live.today_complete ? "" : " so far"}</p>
-          <p className="tt-date">{fmtDay(live.today)}</p>
-          {today?.actual != null ? (
-            <>
-              <p className="tt-num mono">{Math.round(today.actual)}</p>
-              <Chip value={today.actual} />
-            </>
-          ) : (
-            <p className="muted">Not available yet</p>
-          )}
-        </div>
-      </div>
-      {gap != null && (
-        <p className="today-gap">
-          The prediction was {Math.abs(Math.round(gap))} {gap > 0 ? "below" : "above"} the CAMS estimate
-          {categoryOf(today!.predicted) === categoryOf(today!.actual!) ? ", and in the right category." : ", one category off."}
-        </p>
+        </>
+      ) : (
+        <p className="today-gap">No recent station readings for {city.city} yet.</p>
       )}
       <div className="tile tomorrow-tile" style={{ "--cat": `var(--cat-${cat})` } as React.CSSProperties}>
         <div>
@@ -89,7 +87,7 @@ export function TodayPanel({ live, name, onName }: { live: Live; name: string; o
         </div>
         <p className="tomorrow-advice">{ADVICE[cat]}</p>
       </div>
-      <p className="today-unit">Numbers are fine dust and smoke (PM2.5) in micrograms per cubic metre of air. Lower is better.</p>
+      <p className="today-unit">Numbers are fine dust and smoke (PM2.5) in micrograms per cubic metre of air, averaged over a day. Lower is better.</p>
     </div>
   );
 }
@@ -104,13 +102,13 @@ export function TrackSection({ live, check, name, onName }: { live: Live; check:
     <section className="section" id="track">
       <div className="wrap">
         <SectionHead kicker="Track record" title="How close were the predictions?">
-          Every evening the model predicts the next day's air. Here are its predictions for the last two weeks in {city.city}, next to the CAMS estimate of what happened. These estimates come from a computer model, not monitoring stations, and can miss sudden spikes such as Diwali fireworks.
+          Every evening the model predicts the next day's air. Here are its predictions for the last two weeks in {city.city}, next to what India's official monitoring stations measured.
         </SectionHead>
         <div className="track-grid">
           <div className="card">
             <div className="card-head">
               <div>
-                <p className="card-title">Predicted and estimated, {city.city}</p>
+                <p className="card-title">Predicted and measured, {city.city}</p>
                 <p className="card-sub">PM2.5 per day, in µg/m³. Hover a day to compare.</p>
               </div>
               <div className="card-tools">
@@ -125,7 +123,7 @@ export function TrackSection({ live, check, name, onName }: { live: Live; check:
             <div className="legend">
               <span className="legend-item" style={{ color: "var(--ink)" }}>
                 <span className="legend-line" />
-                CAMS estimate
+                Measured at stations
               </span>
               <span className="legend-item">
                 <span className="legend-dot" style={{ background: "var(--forecast)" }} />
@@ -136,7 +134,7 @@ export function TrackSection({ live, check, name, onName }: { live: Live; check:
               <TrackChart city={city} today={live.today} />
             ) : (
               <DataTable
-                columns={["Day", "Predicted", "CAMS estimate", "Gap"]}
+                columns={["Day", "Predicted", "Measured", "Gap"]}
                 rows={city.days.map((d) => [fmtDay(d.date), Math.round(d.predicted), d.actual == null ? "–" : Math.round(d.actual), d.actual == null ? "–" : Math.round(d.predicted - d.actual)])}
               />
             )}
@@ -174,7 +172,7 @@ export function TrackSection({ live, check, name, onName }: { live: Live; check:
         </div>
         {check && <UpdateCard live={live} check={check} />}
         <p className="source-note">
-          Estimates come from the Copernicus Atmosphere Monitoring Service (CAMS, via Open-Meteo), a computer model of the atmosphere that averages over squares about 40 km wide. They are not measurements. They read well below India's official stations in winter (in Delhi, roughly half) and miss events such as Diwali fireworks entirely. Switching to real station readings is in progress. Updated {new Date(live.generated).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST.
+          Measurements are daily averages across up to 15 official monitors per city (Central Pollution Control Board and state boards, plus US Embassy monitors), collected through OpenAQ. They reach us a day or two late, and days with less than half their hours reported are marked as partial and left out of the scores. Smaller cities have only one or two monitors. Updated {new Date(live.generated).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST.
         </p>
       </div>
     </section>
@@ -234,7 +232,7 @@ function TrackChart({ city, today }: { city: LiveCity; today: string }) {
           <circle key={d.date} cx={x(d.date)} cy={y(d.predicted)} r={d === last ? 6 : 4} fill="var(--forecast)" stroke="var(--surface)" strokeWidth={2} />
         ))}
         {days.map((d) =>
-          d.actual != null && d.date === today ? <circle key={`t${d.date}`} cx={x(d.date)} cy={y(d.actual)} r={4.5} fill="var(--surface)" stroke="var(--ink)" strokeWidth={2} /> : null,
+          d.actual != null && d.provisional ? <circle key={`t${d.date}`} cx={x(d.date)} cy={y(d.actual)} r={4.5} fill="var(--surface)" stroke="var(--ink)" strokeWidth={2} /> : null,
         )}
         <text x={x(last.date)} y={y(last.predicted) - 12} textAnchor="middle" className="spark-label">
           {Math.round(last.predicted)}
@@ -254,10 +252,10 @@ function TrackChart({ city, today }: { city: LiveCity; today: string }) {
           </div>
           <div className="tt-row">
             <span className="tt-key" style={{ color: "var(--ink)" }} />
-            <span>CAMS estimate{hd.date === today && hd.actual != null ? " so far" : ""}</span>
+            <span>Measured{hd.provisional ? " (partial day)" : ""}</span>
             <span className="v">{hd.actual == null ? "–" : Math.round(hd.actual)}</span>
           </div>
-          <p className="tt-note">{hd.actual == null ? "Not happened yet." : `Predicted ${CATEGORIES[categoryOf(hd.predicted)].name}, estimate ${CATEGORIES[categoryOf(hd.actual)].name}.`}</p>
+          <p className="tt-note">{hd.actual == null ? "Not measured yet." : `Predicted ${CATEGORIES[categoryOf(hd.predicted)].name}, measured ${CATEGORIES[categoryOf(hd.actual)].name}.`}</p>
         </Tooltip>
       )}
     </div>
@@ -330,7 +328,7 @@ export function RecentSection({ live, name, onName }: { live: Live; name: string
     <section className="section" id="recent">
       <div className="wrap">
         <SectionHead kicker="Recent months" title="The last three months across India">
-          Each row is a city and each thin stripe is one day, from {fmtDay(h.start, { day: "numeric", month: "long" })} to {fmtDay(end, { day: "numeric", month: "long", year: "numeric" })}, coloured by the CAMS model's estimate of how polluted the air was (key below the chart). These are model estimates, not station readings: they run well below the official monitors and miss spikes such as Diwali. Watch the northern cities get worse as winter sets in. Hover for the value, click a city to see its forecast.
+          Each row is a city and each thin stripe is one day, from {fmtDay(h.start, { day: "numeric", month: "long" })} to {fmtDay(end, { day: "numeric", month: "long", year: "numeric" })}, coloured by how polluted the air was at the official monitoring stations (key below the chart). Grey means no station data that day. Watch the northern cities get worse as winter sets in. Hover for the value, click a city to see its forecast.
         </SectionHead>
         <div className="card">
           <CityHeatmap
@@ -351,22 +349,19 @@ export function RecentSection({ live, name, onName }: { live: Live; name: string
 }
 
 function UpdateCard({ live, check }: { live: Live; check: ModelCheck }) {
-  const row = (m: string) => check.rows.find((r) => r.model.startsWith(m))!;
-  const guess = row("Same as today");
-  const old = row("Station data only");
-  const fresh = row("Recent data only");
-  const max = Math.max(...[guess, old, fresh].map((r) => r.error));
+  const row = (m: string) => check.rows.find((r) => r.model === m);
   const bars = [
-    { label: "This model, retrained daily on 2022–2026 data", r: fresh, color: "var(--forecast)" },
-    { label: "Older version, trained only on 2015–2020 station data", r: old, color: "var(--persistence)" },
-    { label: "Guessing \u201ctomorrow will be like today\u201d", r: guess, color: "var(--ink-3)" },
-  ];
+    { label: "This model: station readings since 2015, plus weather and CAMS", r: row(check.live_model ?? ""), color: "var(--forecast)" },
+    { label: "Guessing \u201ctomorrow will be like today\u201d", r: row("Same as today"), color: "var(--ink-3)" },
+    { label: "Previous version, trained on CAMS model estimates", r: row("CAMS-trained (current live)"), color: "var(--persistence)" },
+  ].filter((b) => b.r) as { label: string; r: ModelCheck["rows"][number]; color: string }[];
+  const max = Math.max(...bars.map((b) => b.r.error));
   return (
     <div className="card update-card">
       <div>
-        <p className="card-title">How the model stays up to date</p>
+        <p className="card-title">How the model was checked</p>
         <p className="card-sub" style={{ maxWidth: 560 }}>
-          Each time the forecast runs, the model re-learns from every day since {fmtDay(live.training.start, { month: "long", year: "numeric" })} up to {fmtDay(live.training.end, { day: "numeric", month: "long" })}. To check this helps, it was trained without the {Math.round((Date.parse(check.end) - Date.parse(check.start)) / 86400000) + 1} days from {fmtDay(check.start, { day: "numeric", month: "short" })} to {fmtDay(check.end, { day: "numeric", month: "short" })}, then asked to forecast them for all {live.cities.length} cities. Shorter bars are better.
+          The model re-learns from real station readings ({fmtDay(live.training.start, { month: "long", year: "numeric" })} to {fmtDay(live.training.end, { day: "numeric", month: "long" })}) each time it runs. To test it fairly, it was trained without the days from {fmtDay(check.start, { day: "numeric", month: "short" })} to {fmtDay(check.end, { day: "numeric", month: "short" })}, then asked to forecast them for all {live.cities.length} cities and compared with what the monitors measured. Shorter bars are better. The test used the weather that actually followed in place of a weather forecast, so live results may be slightly worse.
         </p>
       </div>
       <div className="update-bars">
