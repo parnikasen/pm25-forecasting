@@ -1,0 +1,319 @@
+import { useMemo, useState } from "react";
+import { scaleLinear, scalePoint } from "d3-scale";
+import { line } from "d3-shape";
+import { CATEGORIES, categoryOf, type Live, type LiveCity } from "../lib/data";
+import { TweenNumber } from "../lib/motion";
+import { Chip, DataTable, SectionHead, Segmented, Tooltip, useSize } from "../lib/ui";
+
+export const ADVICE = [
+  "Clean air. A good day to be outside.",
+  "Fine for most people. Very sensitive people may notice slight breathing discomfort.",
+  "People with asthma, lung or heart conditions may feel discomfort.",
+  "Many people may feel breathing discomfort if outside for long.",
+  "Can cause breathing illness with long exposure. Limit time outdoors.",
+  "Affects healthy people too. Stay indoors if you can.",
+];
+
+const RANGES = ["0–30", "30–60", "60–90", "90–120", "120–250", "250+"];
+
+export const fmtDay = (s: string, opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }) =>
+  new Date(`${s}T00:00:00`).toLocaleDateString("en-GB", opts);
+
+export function liveParts(live: Live, name: string) {
+  const city = live.cities.find((c) => c.city === name) ?? live.cities.find((c) => c.city === "Kolkata") ?? live.cities[0];
+  const today = city.days.find((d) => d.date === live.today);
+  const tomorrow = city.days[city.days.length - 1];
+  return { city, today, tomorrow };
+}
+
+export function TodayPanel({ live, name, onName }: { live: Live; name: string; onName: (n: string) => void }) {
+  const { city, today, tomorrow } = liveParts(live, name);
+  const cat = categoryOf(tomorrow.predicted);
+  const gap = today?.actual != null ? today.actual - today.predicted : null;
+  return (
+    <div className="today-panel">
+      <div className="today-top">
+        <span className="live-badge">
+          <span className="live-dot" />
+          Live
+        </span>
+        <select value={city.city} onChange={(e) => onName(e.target.value)} aria-label="City">
+          {[...live.cities].sort((a, b) => a.city.localeCompare(b.city)).map((c) => (
+            <option key={c.city}>{c.city}</option>
+          ))}
+        </select>
+      </div>
+      <div className="today-pair">
+        <div className="tile today-tile">
+          <p className="tt-label">Predicted for today</p>
+          <p className="tt-date">{fmtDay(live.today)}</p>
+          {today ? (
+            <>
+              <p className="tt-num mono">{Math.round(today.predicted)}</p>
+              <Chip value={today.predicted} />
+            </>
+          ) : (
+            <p className="muted">No prediction</p>
+          )}
+        </div>
+        <div className="tile today-tile">
+          <p className="tt-label">Actual today{live.today_complete ? "" : " so far"}</p>
+          <p className="tt-date">{fmtDay(live.today)}</p>
+          {today?.actual != null ? (
+            <>
+              <p className="tt-num mono">{Math.round(today.actual)}</p>
+              <Chip value={today.actual} />
+            </>
+          ) : (
+            <p className="muted">Not available yet</p>
+          )}
+        </div>
+      </div>
+      {gap != null && (
+        <p className="today-gap">
+          The prediction was {Math.abs(Math.round(gap))} {gap > 0 ? "below" : "above"} what was measured
+          {categoryOf(today!.predicted) === categoryOf(today!.actual!) ? ", and in the right category." : ", one category off."}
+        </p>
+      )}
+      <div className="tile tomorrow-tile" style={{ "--cat": `var(--cat-${cat})` } as React.CSSProperties}>
+        <div>
+          <p className="tt-label">Tomorrow's forecast</p>
+          <p className="tt-date">{fmtDay(tomorrow.date, { weekday: "long", day: "numeric", month: "long" })}</p>
+        </div>
+        <div className="tomorrow-main">
+          <span className="tt-big mono">
+            <TweenNumber value={tomorrow.predicted} />
+          </span>
+          <Chip value={tomorrow.predicted} large />
+        </div>
+        <p className="tomorrow-advice">{ADVICE[cat]}</p>
+      </div>
+      <p className="today-unit">Numbers are fine dust and smoke (PM2.5) in micrograms per cubic metre of air. Lower is better.</p>
+    </div>
+  );
+}
+
+export function TrackSection({ live, name, onName }: { live: Live; name: string; onName: (n: string) => void }) {
+  const { city } = liveParts(live, name);
+  const [view, setView] = useState<"chart" | "table">("chart");
+  const s = city.stats;
+  const o = live.overall;
+  const closer = (e: { model_error: number; same_as_yesterday_error: number }) => 1 - e.model_error / e.same_as_yesterday_error;
+  return (
+    <section className="section" id="track">
+      <div className="wrap">
+        <SectionHead kicker="Track record" title="How close were the predictions?">
+          Every evening the model predicts the next day's air. Here are its predictions for the last two weeks in {city.city}, next to what actually happened.
+        </SectionHead>
+        <div className="track-grid">
+          <div className="card">
+            <div className="card-head">
+              <div>
+                <p className="card-title">Predicted and actual, {city.city}</p>
+                <p className="card-sub">PM2.5 per day, in µg/m³. Hover a day to compare.</p>
+              </div>
+              <div className="card-tools">
+                <select value={city.city} onChange={(e) => onName(e.target.value)} aria-label="City">
+                  {[...live.cities].sort((a, b) => a.city.localeCompare(b.city)).map((c) => (
+                    <option key={c.city}>{c.city}</option>
+                  ))}
+                </select>
+                <Segmented value={view} onChange={setView} label="View" options={[{ value: "chart", label: "Chart" }, { value: "table", label: "Table" }]} />
+              </div>
+            </div>
+            <div className="legend">
+              <span className="legend-item" style={{ color: "var(--ink)" }}>
+                <span className="legend-line" />
+                Actual
+              </span>
+              <span className="legend-item">
+                <span className="legend-dot" style={{ background: "var(--forecast)" }} />
+                Predicted the evening before
+              </span>
+            </div>
+            {view === "chart" ? (
+              <TrackChart city={city} today={live.today} />
+            ) : (
+              <DataTable
+                columns={["Day", "Predicted", "Actual", "Gap"]}
+                rows={city.days.map((d) => [fmtDay(d.date), Math.round(d.predicted), d.actual == null ? "–" : Math.round(d.actual), d.actual == null ? "–" : Math.round(d.predicted - d.actual)])}
+              />
+            )}
+          </div>
+          <div className="track-stats">
+            {s && (
+              <>
+                <div className="tile stat-tile">
+                  <p className="tile-value mono">
+                    {s.category_hits}
+                    <span className="unit">of {s.days} days</span>
+                  </p>
+                  <p className="tile-label">the prediction landed in the right air-quality category in {city.city}</p>
+                </div>
+                <div className="tile stat-tile">
+                  <p className="tile-value mono">
+                    ±{Math.round(s.model_error)}
+                    <span className="unit">µg/m³</span>
+                  </p>
+                  <p className="tile-label">typical gap between prediction and reality in {city.city}</p>
+                </div>
+                <div className="tile stat-tile">
+                  <p className="tile-value mono">{Math.abs(Math.round(closer(s) * 100))}%</p>
+                  <p className="tile-label">
+                    {closer(s) >= 0 ? "closer" : "further off"} than simply guessing "tomorrow will be like today" in {city.city}
+                    {closer(s) < 0 ? ". A plain guess did slightly better here these two weeks." : "."}
+                  </p>
+                </div>
+              </>
+            )}
+            <p className="track-all">
+              Across all {live.cities.length} cities: right category on <strong>{o.category_hits}</strong> of {o.days} city-days ({Math.round((o.category_hits / o.days) * 100)}%), and {Math.round(closer(o) * 100)}% closer than the "same as today" guess.
+            </p>
+          </div>
+        </div>
+        <p className="source-note">
+          "Actual" values come from the Copernicus Atmosphere Monitoring Service (via Open-Meteo), which combines satellite and ground data with an atmospheric model. They are estimates, not readings from a single monitor, and can differ from official station numbers. Updated {new Date(live.generated).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST.
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function TrackChart({ city, today }: { city: LiveCity; today: string }) {
+  const [ref, width] = useSize<HTMLDivElement>();
+  const [hover, setHover] = useState<number | null>(null);
+  const h = 300;
+  const pad = { l: 40, r: 70, t: 16, b: 30 };
+  const w = Math.max(width, 320);
+  const days = city.days;
+  const x = scalePoint<string>().domain(days.map((d) => d.date)).range([pad.l, w - pad.r]);
+  const top = Math.max(...days.flatMap((d) => [d.predicted, d.actual ?? 0])) * 1.12;
+  const y = scaleLinear().domain([0, top]).range([h - pad.b, pad.t]).nice();
+  const bands = CATEGORIES.map((c, i) => ({ i, lo: c.low, hi: Math.min(c.high, y.domain()[1]) })).filter((b) => b.lo < y.domain()[1]);
+  const actualPath = useMemo(
+    () => line<(typeof days)[number]>().defined((d) => d.actual != null).x((d) => x(d.date)!).y((d) => y(d.actual!))(days) ?? "",
+    [days, x, y],
+  );
+  const predPath = line<(typeof days)[number]>().x((d) => x(d.date)!).y((d) => y(d.predicted))(days) ?? "";
+  const last = days[days.length - 1];
+  const step = x.step();
+  const hd = hover == null ? null : days[hover];
+  return (
+    <div className="track-chart" ref={ref}>
+      <svg width={w} height={h} role="img" aria-label={`Predicted and actual PM2.5 in ${city.city} over the last two weeks`} onMouseLeave={() => setHover(null)}>
+        {bands.map((b) => (
+          <g key={b.i}>
+            <rect x={pad.l} width={w - pad.l - pad.r} y={y(b.hi)} height={y(b.lo) - y(b.hi)} fill={`var(--cat-${b.i})`} style={{ opacity: "var(--band-opacity)" }} />
+            <text x={w - pad.r + 8} y={(y(b.hi) + y(b.lo)) / 2 + 4} className="band-label">
+              {CATEGORIES[b.i].name}
+            </text>
+          </g>
+        ))}
+        {y.ticks(5).map((t) => (
+          <g key={t}>
+            <line x1={pad.l} x2={w - pad.r} y1={y(t)} y2={y(t)} stroke="var(--grid)" />
+            <text x={pad.l - 8} y={y(t) + 4} textAnchor="end" className="axis-text">
+              {t}
+            </text>
+          </g>
+        ))}
+        {days.map((d, i) =>
+          i % 2 === days.length % 2 || d.date === today || d === last ? (
+            <text key={d.date} x={x(d.date)} y={h - 8} textAnchor="middle" className={`axis-text${d.date === today || d === last ? " strong" : ""}`}>
+              {d.date === today ? "Today" : d === last ? "Tmrw" : fmtDay(d.date, { day: "numeric", month: "short" })}
+            </text>
+          ) : null,
+        )}
+        <rect x={x(last.date)! - step / 2} y={pad.t} width={step / 2 + 8} height={h - pad.t - pad.b} fill="var(--forecast)" opacity={0.07} />
+        <path d={actualPath} fill="none" stroke="var(--ink)" strokeWidth={2} className="draw" pathLength={1} key={`a-${city.city}`} />
+        <path d={predPath} fill="none" stroke="var(--forecast)" strokeWidth={1.5} strokeDasharray="3 4" opacity={0.7} />
+        {days.map((d) => (
+          <circle key={d.date} cx={x(d.date)} cy={y(d.predicted)} r={d === last ? 6 : 4} fill="var(--forecast)" stroke="var(--surface)" strokeWidth={2} />
+        ))}
+        {days.map((d) =>
+          d.actual != null && d.date === today ? <circle key={`t${d.date}`} cx={x(d.date)} cy={y(d.actual)} r={4.5} fill="var(--surface)" stroke="var(--ink)" strokeWidth={2} /> : null,
+        )}
+        <text x={x(last.date)} y={y(last.predicted) - 12} textAnchor="middle" className="spark-label">
+          {Math.round(last.predicted)}
+        </text>
+        {hd && <line x1={x(hd.date)} x2={x(hd.date)} y1={pad.t} y2={h - pad.b} stroke="var(--axis)" strokeDasharray="2 3" />}
+        {days.map((d, i) => (
+          <rect key={`h${d.date}`} x={x(d.date)! - step / 2} y={0} width={step} height={h} fill="transparent" onMouseEnter={() => setHover(i)} />
+        ))}
+      </svg>
+      {hd && (
+        <Tooltip x={x(hd.date)!} y={Math.min(y(hd.predicted), y(hd.actual ?? hd.predicted)) - 20} width={w}>
+          <p className="tt-title">{hd === last ? `Tomorrow, ${fmtDay(hd.date)}` : hd.date === today ? `Today, ${fmtDay(hd.date)}` : fmtDay(hd.date)}</p>
+          <div className="tt-row">
+            <span className="legend-dot" style={{ background: "var(--forecast)" }} />
+            <span>Predicted</span>
+            <span className="v">{Math.round(hd.predicted)}</span>
+          </div>
+          <div className="tt-row">
+            <span className="tt-key" style={{ color: "var(--ink)" }} />
+            <span>Actual{hd.date === today && hd.actual != null ? " so far" : ""}</span>
+            <span className="v">{hd.actual == null ? "–" : Math.round(hd.actual)}</span>
+          </div>
+          <p className="tt-note">{hd.actual == null ? "Not happened yet." : `Predicted ${CATEGORIES[categoryOf(hd.predicted)].name}, actual ${CATEGORIES[categoryOf(hd.actual)].name}.`}</p>
+        </Tooltip>
+      )}
+    </div>
+  );
+}
+
+export function IndiaSection({ live, name, onName }: { live: Live; name: string; onName: (n: string) => void }) {
+  const tomorrow = live.cities[0].days[live.cities[0].days.length - 1].date;
+  const max = Math.max(...live.cities.map((c) => c.days[c.days.length - 1].predicted));
+  return (
+    <section className="section" id="india">
+      <div className="wrap">
+        <SectionHead kicker="Across India" title={`Tomorrow in ${live.cities.length} cities`}>
+          Forecasts for {fmtDay(tomorrow, { weekday: "long", day: "numeric", month: "long" })}, worst air first. Click a city to see its details above.
+        </SectionHead>
+        <div className="india-grid">
+          <div className="card live-list">
+            <ol>
+              {live.cities.map((c) => {
+                const v = c.days[c.days.length - 1].predicted;
+                return (
+                  <li key={c.city}>
+                    <button
+                      type="button"
+                      className={c.city === name ? "on" : ""}
+                      onClick={() => {
+                        onName(c.city);
+                        document.getElementById("top")?.scrollIntoView({ behavior: "smooth" });
+                      }}
+                    >
+                      <span className="live-name">{c.city}</span>
+                      <span className="live-bar">
+                        <span style={{ width: `${(v / max) * 100}%`, background: `var(--cat-${categoryOf(v)})` }} />
+                      </span>
+                      <span className="mono live-val">{Math.round(v)}</span>
+                      <Chip value={v} />
+                    </button>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+          <div className="card scale-card">
+            <p className="card-title">What the numbers mean</p>
+            <p className="card-sub">India's official air-quality bands for PM2.5, averaged over a day.</p>
+            <ul className="scale">
+              {CATEGORIES.map((c, i) => (
+                <li key={c.name}>
+                  <span className="scale-swatch" style={{ background: `var(--cat-${i})`, color: `var(--cat-ink-${i})` }}>
+                    {c.name}
+                  </span>
+                  <span className="scale-range mono">{RANGES[i]}</span>
+                  <span className="scale-advice">{ADVICE[i]}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

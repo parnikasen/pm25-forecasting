@@ -6,7 +6,7 @@ import { Gauge } from "./components/Gauge";
 import { SmogField } from "./components/SmogField";
 import { Ticker } from "./components/Ticker";
 import { ForecastChart, windowFor } from "./components/ForecastChart";
-import { LiveForecast } from "./components/LiveForecast";
+import { IndiaSection, liveParts, TodayPanel, TrackSection } from "./components/Live";
 import { LockdownChart } from "./components/LockdownChart";
 import { RoadChart } from "./components/RoadChart";
 import { categoryOf, type City, dayToDate, indexOf, loadAll, type Loaded, LOCKDOWN_DATE, median, parseDay, type Period, type Pollutant, REPO } from "./lib/data";
@@ -35,7 +35,7 @@ export default function App() {
   return <Dashboard {...data} />;
 }
 
-function Dashboard({ forecasts, lockdown }: Loaded) {
+function Dashboard({ forecasts, lockdown, live }: Loaded) {
   const start = parseDay(forecasts.dates.start);
   const n = forecasts.cities[0].observed.length;
   const [theme, setTheme] = useTheme();
@@ -90,9 +90,15 @@ function Dashboard({ forecasts, lockdown }: Loaded) {
     <>
       <Header theme={theme} onTheme={setTheme} progress={progress} />
       <main>
-        <Hero forecasts={forecasts.cities} lockdown={lockdown.effects} city={city} day={day} start={start} reduced={reduced} />
-        <LiveForecast />
-        <Ticker cities={forecasts.cities} day={day} onSelect={setCityName} label={`Forecasts for ${fmtDate(dayToDate(start, day))}`} />
+        <Hero live={live} name={cityName} onName={setCityName} city={city} day={day} start={start} reduced={reduced} />
+        {live && (
+          <>
+            <Ticker items={live.cities.map((c) => ({ name: c.city, value: c.days[c.days.length - 1].predicted }))} onSelect={setCityName} label="Tomorrow's forecast" />
+            <TrackSection live={live} name={cityName} onName={setCityName} />
+            <IndiaSection live={live} name={cityName} onName={setCityName} />
+          </>
+        )}
+        <ScienceIntro forecasts={forecasts.cities} lockdown={lockdown.effects} />
         <ContextBar
           cities={forecasts.cities.map((c) => c.name).sort((a, b) => (a === "Kolkata" ? -1 : b === "Kolkata" ? 1 : a.localeCompare(b)))}
           city={cityName}
@@ -167,10 +173,10 @@ function Header({ theme, onTheme, progress }: { theme: Theme; onTheme: (t: Theme
           </span>
         </a>
         <nav className="nav" aria-label="Sections">
-          <a href="#live">Live</a>
-          <a href="#forecast">Forecast</a>
-          <a href="#cities">17 cities</a>
-          <a href="#accuracy">Accuracy</a>
+          <a href="#top">Today</a>
+          <a href="#track">Track record</a>
+          <a href="#india">Across India</a>
+          <a href="#science">Behind the scenes</a>
           <a href="#lockdown">Lockdown</a>
           <a href="#method">Method</a>
         </nav>
@@ -192,21 +198,18 @@ function Header({ theme, onTheme, progress }: { theme: Theme; onTheme: (t: Theme
 }
 
 interface HeroProps {
-  forecasts: City[];
-  lockdown: Loaded["lockdown"]["effects"];
+  live: Loaded["live"];
+  name: string;
+  onName: (n: string) => void;
   city: City;
   day: number;
   start: number;
   reduced: boolean;
 }
 
-function Hero({ forecasts, lockdown, city, day, start, reduced }: HeroProps) {
-  const kolkata = forecasts.find((c) => c.name === "Kolkata")!;
-  const winter = kolkata.accuracy.winter;
-  const wins = forecasts.filter((c) => c.accuracy.winter.model < c.accuracy.winter.persistence).length;
-  const no2 = lockdown.find((e) => e.city === "Kolkata" && e.pollutant === "NO2");
-  const gain = 1 - winter.model / winter.persistence;
-  const pm = city.observed[day] ?? city.forecast[day];
+function Hero({ live, name, onName, city, day, start, reduced }: HeroProps) {
+  const parts = live ? liveParts(live, name) : null;
+  const pm = parts ? parts.today?.actual ?? parts.tomorrow.predicted : city.observed[day] ?? city.forecast[day];
   const smog = pm == null ? 0.3 : Math.max(0.04, Math.min(0.92, pm / 190));
   return (
     <section className="hero" id="top">
@@ -216,7 +219,7 @@ function Hero({ forecasts, lockdown, city, day, start, reduced }: HeroProps) {
       <div className="wrap hero-grid">
         <div className="hero-copy">
           <p className="eyebrow rise" style={{ "--d": "0ms" } as React.CSSProperties}>
-            Day-ahead PM2.5 forecasting · 17 Indian cities · 2019–20
+            Air pollution forecast · Kolkata and 16 other Indian cities
           </p>
           <h1>
             <span className="rise" style={{ "--d": "90ms" } as React.CSSProperties}>
@@ -227,12 +230,12 @@ function Hero({ forecasts, lockdown, city, day, start, reduced }: HeroProps) {
             </span>
           </h1>
           <p className="lede rise" style={{ "--d": "320ms" } as React.CSSProperties}>
-            One model, trained on pollution and weather records from 17 Indian cities, forecasts the next day's fine-particle pollution. In Kolkata's 2019–20 winter, its error was {Math.round(gain * 100)}% lower than the hard-to-beat rule that tomorrow will be like today.
+            A machine-learning model that predicts how much fine dust and smoke will be in the air tomorrow. This is the kind of pollution, called PM2.5, that does the most harm to lungs and hearts. Here is what it predicted for today, what actually happened, and what it expects tomorrow.
           </p>
           <div className="hero-actions rise" style={{ "--d": "430ms" } as React.CSSProperties}>
             <Magnetic>
-              <a className="btn primary" href="#forecast">
-                Explore the forecasts <span aria-hidden="true">→</span>
+              <a className="btn primary" href="#track">
+                See how accurate it is <span aria-hidden="true">→</span>
               </a>
             </Magnetic>
             <Magnetic>
@@ -241,39 +244,74 @@ function Hero({ forecasts, lockdown, city, day, start, reduced }: HeroProps) {
               </a>
             </Magnetic>
           </div>
-          <div className="air-pill rise" style={{ "--d": "560ms" } as React.CSSProperties}>
+          <p className="hero-hint rise" style={{ "--d": "560ms" } as React.CSSProperties}>
+            The haze behind this text follows today's pollution in {parts ? parts.city.city : city.name}. Move your cursor to clear it, or click for a gust.
+          </p>
+        </div>
+        {live ? (
+          <div className="rise" style={{ "--d": "250ms" } as React.CSSProperties}>
+            <TodayPanel live={live} name={name} onName={onName} />
+          </div>
+        ) : (
+          <div className="air-pill rise">
             <span className="pulse" style={{ background: pm == null ? "var(--ink-3)" : `var(--cat-${categoryOf(pm)})` }} />
             <span>
               Air over <strong>{city.name}</strong> · {fmtDate(dayToDate(start, day))} · <strong className="mono">{fmtNum(pm)}</strong> µg/m³ {pm != null && <Chip value={pm} />}
             </span>
-            <span className="hint">Move the cursor to clear the air · click for a gust</span>
           </div>
+        )}
+      </div>
+      <a className="scroll-cue" href="#track" aria-label="Scroll to the track record">
+        <span />
+      </a>
+    </section>
+  );
+}
+
+function ScienceIntro({ forecasts, lockdown }: { forecasts: City[]; lockdown: Loaded["lockdown"]["effects"] }) {
+  const kolkata = forecasts.find((c) => c.name === "Kolkata")!;
+  const winter = kolkata.accuracy.winter;
+  const wins = forecasts.filter((c) => c.accuracy.winter.model < c.accuracy.winter.persistence).length;
+  const no2 = lockdown.find((e) => e.city === "Kolkata" && e.pollutant === "NO2");
+  const gain = 1 - winter.model / winter.persistence;
+  const tiles = [
+    { value: <CountUp value={gain * 100} format={(v) => `${Math.round(v)}%`} />, label: `smaller errors than the "tomorrow will be like today" guess, in Kolkata over the 2019–20 winter` },
+    {
+      value: (
+        <>
+          <CountUp value={wins} format={(v) => String(Math.round(v))} />
+          <span className="unit">of {forecasts.length}</span>
+        </>
+      ),
+      label: "cities where it beat that guess over the same winter",
+    },
+    {
+      value: (
+        <>
+          <CountUp value={Math.abs(winter.bias)} format={(v) => v.toFixed(1)} />
+          <span className="unit">µg/m³</span>
+        </>
+      ),
+      label: "average lean too low in Kolkata, so it neither over- nor under-warns. A Kolkata-only model leaned 10 too high.",
+    },
+    { value: no2 ? <CountUp value={no2.lockdown} format={(v) => fmtPct(v)} /> : "–", label: "traffic pollution (NO₂) in Kolkata during the 2020 lockdown, compared with what the weather alone would have given" },
+  ];
+  return (
+    <section className="section science" id="science">
+      <div className="wrap">
+        <div className="science-head">
+          <p className="eyebrow">Behind the scenes</p>
+          <h2>
+            How the model was built <span className="display">and tested</span>
+          </h2>
+          <p className="lede">
+            Before going live, the model was tested on 2019–20 data it had never seen: every day, it could only use what was known the evening before. The sections below show those tests in detail, with the technical terms used in the field.
+          </p>
         </div>
-        <div className="tiles">
-          {[
-            { value: <CountUp value={gain * 100} format={(v) => `${Math.round(v)}%`} />, label: `lower error than persistence in Kolkata, winter 2019–20 (MAE ${winter.model.toFixed(2)} vs ${winter.persistence.toFixed(2)} µg/m³)` },
-            {
-              value: (
-                <>
-                  <CountUp value={wins} format={(v) => String(Math.round(v))} />
-                  <span className="unit">of {forecasts.length}</span>
-                </>
-              ),
-              label: "cities where the model beats persistence over the winter test period",
-            },
-            {
-              value: (
-                <>
-                  <CountUp value={winter.bias} format={(v) => fmtSigned(v, 1)} />
-                  <span className="unit">µg/m³</span>
-                </>
-              ),
-              label: "average bias in Kolkata, down from +10.1 for a model trained on Kolkata alone",
-            },
-            { value: no2 ? <CountUp value={no2.lockdown} format={(v) => fmtPct(v)} /> : "–", label: "NO₂ in Kolkata during the 2020 lockdown, against a weather-based counterfactual" },
-          ].map((t, i) => (
-            <Tilt key={i} className="rise" >
-              <div className="tile" style={{ animationDelay: `${300 + i * 110}ms` }}>
+        <div className="tiles science-tiles">
+          {tiles.map((t, i) => (
+            <Tilt key={i}>
+              <div className="tile">
                 <div className="tile-value mono">{t.value}</div>
                 <div className="tile-label">{t.label}</div>
               </div>
@@ -281,9 +319,6 @@ function Hero({ forecasts, lockdown, city, day, start, reduced }: HeroProps) {
           ))}
         </div>
       </div>
-      <a className="scroll-cue" href="#forecast" aria-label="Scroll to the forecast">
-        <span />
-      </a>
     </section>
   );
 }

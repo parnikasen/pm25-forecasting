@@ -1,11 +1,7 @@
-import type { City } from "../lib/data";
 import { Chip } from "../lib/ui";
 
-export function Ticker({ cities, day, onSelect, label }: { cities: City[]; day: number; onSelect: (name: string) => void; label: string }) {
-  const items = cities
-    .map((c) => ({ name: c.name, value: c.forecast[day] }))
-    .filter((c): c is { name: string; value: number } => c.value != null)
-    .sort((a, b) => b.value - a.value);
+export function Ticker({ items: raw, onSelect, label }: { items: { name: string; value: number }[]; onSelect: (name: string) => void; label: string }) {
+  const items = [...raw].sort((a, b) => b.value - a.value);
   const row = (copy: number) =>
     items.map((c) => (
       <button key={`${copy}-${c.name}`} type="button" className="tick" onClick={() => onSelect(c.name)} tabIndex={copy ? -1 : 0} aria-hidden={copy ? true : undefined}>

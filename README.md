@@ -61,9 +61,11 @@ set PYTHONPATH=src
 .venv\Scripts\python -m aqi.live
 ```
 
-This trains the final model on all 2015–2020 data, fetches the last 40 days of air quality and weather for the 17 cities from [Open-Meteo](https://open-meteo.com/) (free, no key), forecasts the next day and writes `web/public/data/live.json`, which the web app shows in its Live section. Run after 6 pm IST it forecasts tomorrow from today; earlier, it forecasts today from yesterday's full day, matching the evening-before setup used in testing. The page also shows the CAMS model's own forecast for comparison.
+This trains the final model on all 2015–2020 data, fetches the last 40 days of air quality and weather for the 17 cities from [Open-Meteo](https://open-meteo.com/) (free, no key) and writes `web/public/data/live.json`. For each city it records what the model would have predicted for each of the last 14 days using only the data available the evening before, what was then measured, today's prediction and reading so far, and tomorrow's forecast. It also scores those two weeks against the "same as today" guess and counts how often the forecast landed in the right air-quality category.
 
-Caveat: the model was trained on ground-station readings, but the live inputs come from the CAMS atmospheric model, which tends to read lower than Indian stations in winter. The live numbers are indicative, and this domain shift is not corrected. Accuracy on live data has not been measured yet.
+The web app opens with this: today's prediction against today's reading, tomorrow's forecast with plain health advice, a two-week predicted-against-actual chart, tomorrow across all 17 cities, and an explanation of the categories. The technical sections from the 2019–20 tests follow under "Behind the scenes".
+
+Caveat: the model was trained on ground-station readings, but the live inputs come from the CAMS atmospheric model, which tends to read lower than Indian stations in winter. The live numbers are indicative, and this domain shift is not corrected. The two-week score is measured against those same CAMS estimates, so it shows how well the model tracks CAMS, not official stations.
 
 The dashboard's first start downloads the data and precomputes forecasts for every city (several minutes, mostly waiting on the weather API's rate limit). Later starts read the cached results from `data/processed/`.
 

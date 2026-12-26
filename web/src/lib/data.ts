@@ -47,9 +47,15 @@ export interface LockdownData {
   effects: Effect[];
 }
 
+export type LiveDay = { date: string; predicted: number; actual: number | null; yesterday: number | null };
+export type LiveStats = { days: number; model_error: number; same_as_yesterday_error: number; category_hits: number };
+export type LiveCity = { city: string; days: LiveDay[]; stats: LiveStats | null; cams_tomorrow: number | null };
+export type Live = { generated: string; today: string; today_complete: boolean; overall: LiveStats; cities: LiveCity[] };
+
 export interface Loaded {
   forecasts: ForecastData;
   lockdown: LockdownData;
+  live: Live | null;
 }
 
 export const CATEGORIES = [
@@ -97,11 +103,12 @@ export function rolling(values: Num[], window: number, minPeriods: number): Num[
 
 export async function loadAll(): Promise<Loaded> {
   const base = import.meta.env.BASE_URL;
-  const [forecasts, lockdown] = await Promise.all([
+  const [forecasts, lockdown, live] = await Promise.all([
     fetch(`${base}data/forecasts.json`).then((r) => r.json()),
     fetch(`${base}data/lockdown.json`).then((r) => r.json()),
+    fetch(`${base}data/live.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
-  return { forecasts, lockdown };
+  return { forecasts, lockdown, live };
 }
 
 export const REPO = "https://github.com/parnikasen/aqi-forecasting/blob/main/notebooks";
