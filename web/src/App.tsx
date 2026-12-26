@@ -514,8 +514,8 @@ function AccuracySection({ cities, selected, onSelect }: { cities: City[]; selec
   return (
     <section className="section" id="accuracy">
       <div className="wrap">
-        <SectionHead num="02" kicker="Exam results" title="Did it beat “tomorrow equals today”?">
-          Guessing that tomorrow will be like today (called persistence) is surprisingly hard to beat, because pollution changes slowly. Each row is one city in the 2019–20 test. The blue dot is the model's average miss and the hollow dot is the guess's. Further left is better.
+        <SectionHead num="02" kicker="Exam results" title="The report card: did it beat “tomorrow equals today”?">
+          Section 01 showed the test one day at a time for one city. This is the final score for all 17 cities: every day of the test boiled down to one number, how far off the forecasts were on average. The benchmark is the simple guess that tomorrow will be like today (called persistence), which is surprisingly hard to beat because pollution changes slowly. Use the buttons to switch between normal months and the COVID lockdown, when pollution suddenly behaved in ways the model had never seen.
         </SectionHead>
         <div className="card">
           <div className="card-head">
@@ -524,11 +524,11 @@ function AccuracySection({ cities, selected, onSelect }: { cities: City[]; selec
                 <strong>
                   {wins} of {rows.length}
                 </strong>
-                <span>cities where the model wins</span>
+                <span>cities where the model beat the guess</span>
               </div>
               <div className="stat">
-                <strong>{fmtPct(medianChange, 1)}</strong>
-                <span>median change in error</span>
+                <strong>{Math.abs(medianChange * 100).toFixed(1)}%</strong>
+                <span>{medianChange <= 0 ? "smaller" : "bigger"} misses than the guess, in a typical city</span>
               </div>
             </div>
             <div className="card-tools">
@@ -537,8 +537,8 @@ function AccuracySection({ cities, selected, onSelect }: { cities: City[]; selec
                 value={period}
                 onChange={setPeriod}
                 options={[
-                  { value: "winter", label: "Winter test · Jul 2019 – Mar 2020" },
-                  { value: "lockdown", label: "Lockdown · Mar – Jul 2020" },
+                  { value: "winter", label: "Normal months · Jul 2019 – Mar 2020" },
+                  { value: "lockdown", label: "COVID lockdown · Mar – Jul 2020" },
                 ]}
               />
               <Segmented
@@ -555,13 +555,13 @@ function AccuracySection({ cities, selected, onSelect }: { cities: City[]; selec
           <div className="legend">
             <span className="legend-item">
               <span className="legend-dot" style={{ background: "var(--forecast)" }} />
-              Model
+              Model's average miss
             </span>
             <span className="legend-item">
               <span className="legend-ring" />
-              Persistence
+              "Same as today" guess's average miss
             </span>
-            <span className="legend-item">Right column: change in error, model against persistence</span>
+            <span className="legend-item">Further left is better. Right column: how much smaller the model's misses were</span>
           </div>
           {view === "chart" ? (
             <DotRows
@@ -577,16 +577,16 @@ function AccuracySection({ cities, selected, onSelect }: { cities: City[]; selec
                     <div className="tt-title">{r.city}</div>
                     <div className="tt-row">
                       <span className="legend-dot" style={{ background: "var(--forecast)" }} />
-                      <span>Model MAE</span>
+                      <span>Model, average miss</span>
                       <span className="v">{r.model.toFixed(2)}</span>
                     </div>
                     <div className="tt-row">
                       <span className="legend-ring" />
-                      <span>Persistence MAE</span>
+                      <span>Guess, average miss</span>
                       <span className="v">{r.persistence.toFixed(2)}</span>
                     </div>
                     <div className="tt-note">
-                      Bias {fmtSigned(r.bias, 2)} µg/m³ · {r.days} days
+                      {r.days} days scored · leans {r.bias >= 0 ? "high" : "low"} by {Math.abs(r.bias).toFixed(1)} µg/m³ on average
                     </div>
                   </>
                 ),
@@ -595,7 +595,7 @@ function AccuracySection({ cities, selected, onSelect }: { cities: City[]; selec
               selected={selected}
               onSelect={onSelect}
               tickFormat={(v) => String(v)}
-              axisTitle="Mean absolute error, µg/m³ (lower is better)"
+              axisTitle="Average miss in µg/m³ (mean absolute error), lower is better"
             />
           ) : (
             <DataTable columns={["City", "Days", "Model MAE", "Persistence MAE", "Change", "Bias"]} rows={rows.map((r) => [r.city, r.days, r.model.toFixed(2), r.persistence.toFixed(2), fmtPct(r.change, 1), fmtSigned(r.bias, 2)])} />
