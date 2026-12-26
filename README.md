@@ -1,6 +1,6 @@
-# Forecasting Kolkata's air quality
+# Forecasting PM2.5 in Kolkata and 16 Indian cities
 
-Can tomorrow's PM2.5 level in Kolkata be forecast more accurately than "tomorrow will be like today"? Yes, by 11%, but only once the model learns from 17 cities instead of one. This project combines CPCB pollution measurements with weather reanalysis data, evaluates every forecast chronologically, and explains what drives the predictions.
+Can tomorrow's PM2.5 level in Kolkata be forecast more accurately than "tomorrow will be like today"? Yes, by 11%, but only once the model learns from 17 cities instead of one. This project combines CPCB pollution measurements with weather reanalysis data, evaluates every forecast chronologically, explains what drives the predictions, measures what the 2020 lockdown did to the air, and runs a live next-day forecast shown in an interactive web app.
 
 ## Status
 
@@ -13,7 +13,7 @@ Can tomorrow's PM2.5 level in Kolkata be forecast more accurately than "tomorrow
 | 4 | [Interactive web app](web/): React + D3 replay of daily forecasts for 17 cities, accuracy, lockdown counterfactuals (a simpler [Streamlit version](app/dashboard.py) is kept too) | done |
 | 5 | [Live forecast](src/aqi/live.py): next-day forecasts for all 17 cities from a model retrained daily on 2022–2026 data ([comparison](src/aqi/retrain.py)), shown at the top of the web app | done |
 
-## Findings so far
+## Findings
 
 - PM2.5 follows a strong seasonal cycle: monthly means range from 22 µg/m³ (August) to 148 µg/m³ (January).
 - It is highly persistent from day to day (lag-1 autocorrelation 0.93).
@@ -24,12 +24,15 @@ Can tomorrow's PM2.5 level in Kolkata be forecast more accurately than "tomorrow
 - **Part 3:** against a weather-based counterfactual, the lockdown cut Kolkata's NO₂ by 67% and PM2.5 by 44%. A placebo test on 2019 shows that PM2.5 was already falling year on year (median −20% across cities), so the conservative cross-city estimate is −21% for PM2.5 and −37% for NO₂. NO₂ fell immediately; PM2.5 lagged. The pooled forecaster stayed slightly ahead of persistence during the shift (MAE 3.94 against 4.09).
 - **Across all 17 cities**, the same pooled model has a lower MAE than persistence in every city over the winter test period, and in 16 of 17 during the lockdown (single walk-forward run, without per-city significance tests).
 
+- **Live forecast:** retrained on 2022–2026 data, the model beat persistence on 60 held-out days across the 17 cities (MAE 14.38 against 15.64). These scores are measured against CAMS model estimates, not station readings, so they are provisional: CAMS reads roughly half the station level in Delhi's winters and misses spikes such as Diwali fireworks (97 µg/m³ on Diwali 2026, where past Diwalis show 300–420 at the stations). Replacing CAMS with station readings is the next step.
+
 ## Data
 
-- **Pollution:** *Air Quality Data in India (2015–2020)* on Kaggle (`rohanrao/air-quality-data-in-india`), compiled from CPCB. Kolkata: 10 Apr 2018 – 1 Jul 2020, 7 WBPCB stations.
-- **Weather:** [Open-Meteo historical weather API](https://open-meteo.com/en/docs/historical-weather-api), one point per city (Kolkata: 22.57° N, 88.36° E).
+- **Pollution, 2015–2020:** *Air Quality Data in India (2015–2020)* on Kaggle (`rohanrao/air-quality-data-in-india`), compiled from CPCB station readings. Kolkata: 10 Apr 2018 – 1 Jul 2020, 7 WBPCB stations.
+- **Pollution, 2022 onwards:** [Open-Meteo air quality API](https://open-meteo.com/en/docs/air-quality-api), which serves CAMS global model estimates (about 40 km grid). Used only for the live forecast.
+- **Weather:** [Open-Meteo](https://open-meteo.com/) historical weather (ERA5 reanalysis) and forecast APIs, one point per city (Kolkata: 22.57° N, 88.36° E).
 
-Both are downloaded automatically into `data/raw/` (not committed) the first time `aqi.data.load_dataset()` runs.
+All are downloaded automatically into `data/raw/` (not committed) the first time they are needed.
 
 ## Setup
 

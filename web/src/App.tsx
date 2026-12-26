@@ -595,7 +595,7 @@ function AccuracySection({ cities, selected, onSelect }: { cities: City[]; selec
               selected={selected}
               onSelect={onSelect}
               tickFormat={(v) => String(v)}
-              axisTitle="Average miss in µg/m³ (mean absolute error), lower is better"
+              axisTitle="Average miss, µg/m³ (lower is better)"
             />
           ) : (
             <DataTable columns={["City", "Days", "Model MAE", "Persistence MAE", "Change", "Bias"]} rows={rows.map((r) => [r.city, r.days, r.model.toFixed(2), r.persistence.toFixed(2), fmtPct(r.change, 1), fmtSigned(r.bias, 2)])} />
@@ -731,6 +731,7 @@ function MethodSection() {
     { num: "Part 2", title: "One city is not enough", text: "Trained on Kolkata's single winter, every model over-predicted the cleaner test winter. LightGBM lost to persistence; ridge only tied.", metric: "15.79", unit: "LightGBM MAE", link: "02_forecasting_models.ipynb" },
     { num: "Part 2b", title: "Learn from 17 cities", text: "On a log scale, relative changes are comparable across cities. Up to five winters per city removed the bias.", metric: "11.55", unit: "MAE, −11%", link: "02b_many_cities.ipynb" },
     { num: "Part 3", title: "Test it on a shock", text: "The lockdown cut Kolkata's NO₂ by two thirds against a weather counterfactual. A 2019 placebo keeps the PM2.5 estimate honest.", metric: "−67%", unit: "NO₂, Kolkata", link: "03_lockdown_natural_experiment.ipynb" },
+    { num: "Part 4", title: "Go live", text: "Retrained on 2022–2026 data each time it runs, then forecasts tomorrow for all 17 cities. Its recent data is CAMS estimates, so the live scores are provisional until real station readings replace them.", metric: "Daily", unit: "retraining", link: "../src/aqi/live.py" },
   ];
   return (
     <section className="section" id="method">
@@ -749,7 +750,7 @@ function MethodSection() {
                 <span>{s.unit}</span>
               </div>
               <a href={`${REPO}/${s.link}`} target="_blank" rel="noreferrer">
-                Read the notebook →
+                {s.link.endsWith(".ipynb") ? "Read the notebook" : "Read the code"} →
               </a>
             </article>
           ))}
@@ -775,15 +776,16 @@ function Footer() {
       <div className="wrap footer-grid">
         <div>
           <h4>About this page</h4>
-          <p>This is a replay of July 2019 – July 2020, not a live forecast: the public CPCB data used here ends in July 2020. Every forecast shown was produced with only the data available the evening before.</p>
+          <p>The top of the page shows the live forecast, refreshed each time the forecasting script runs. The sections under “Behind the scenes” replay the model's test on July 2019 – July 2020, the last year of the public station data. Every forecast shown, live or replayed, uses only data available the evening before.</p>
           <p>
-            Analysis and code: <a href="https://github.com/parnikasen/aqi-forecasting">github.com/parnikasen/aqi-forecasting</a>
+            Analysis and code: <a href="https://github.com/parnikasen/pm25-forecasting">github.com/parnikasen/pm25-forecasting</a>
           </p>
         </div>
         <div>
           <h4>Data</h4>
-          <p>Pollution: Central Pollution Control Board, compiled in the Kaggle dataset “Air Quality Data in India (2015–2020)”.</p>
-          <p>Weather: Open-Meteo historical weather API (reanalysis), one point per city.</p>
+          <p>Pollution, 2015–2020: Central Pollution Control Board station readings, compiled in the Kaggle dataset “Air Quality Data in India (2015–2020)”.</p>
+          <p>Pollution, 2022 onwards: Copernicus Atmosphere Monitoring Service (CAMS) model estimates via Open-Meteo. These are not measurements and read well below the stations in winter.</p>
+          <p>Weather: Open-Meteo (ERA5 reanalysis for past days, weather models for tomorrow), one point per city.</p>
         </div>
       </div>
     </footer>

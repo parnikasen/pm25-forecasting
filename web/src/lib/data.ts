@@ -114,4 +114,4 @@ export async function loadAll(): Promise<Loaded> {
   return { forecasts, lockdown, live, check };
 }
 
-export const REPO = "https://github.com/parnikasen/aqi-forecasting/blob/main/notebooks";
+export const REPO = "https://github.com/parnikasen/pm25-forecasting/blob/main/notebooks";

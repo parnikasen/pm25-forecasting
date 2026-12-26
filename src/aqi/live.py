@@ -9,15 +9,11 @@ import requests
 from aqi.data import CITIES, DAILY_WEATHER, HOURLY_WEATHER, ROOT
 from aqi.evaluate import BANDS
 from aqi.features import build_log_features, build_pooled
-from aqi.recent import START, load_recent
+from aqi.recent import POLLUTANT_MAP, START, load_recent
 from aqi.retrain import columns_for, fit
 
 TZ = "Asia/Kolkata"
 OUT = ROOT / "web" / "public" / "data" / "live.json"
-POLLUTANT_MAP = {
-    "pm2_5": "PM2.5", "pm10": "PM10", "nitrogen_dioxide": "NO2",
-    "carbon_monoxide": "CO", "sulphur_dioxide": "SO2", "ozone": "O3",
-}
 
 
 def train_models(archive, today, days=14):

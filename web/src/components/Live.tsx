@@ -199,6 +199,7 @@ function TrackChart({ city, today }: { city: LiveCity; today: string }) {
   const predPath = line<(typeof days)[number]>().x((d) => x(d.date)!).y((d) => y(d.predicted))(days) ?? "";
   const last = days[days.length - 1];
   const step = x.step();
+  const every = Math.max(2, Math.ceil(52 / step));
   const hd = hover == null ? null : days[hover];
   return (
     <div className="track-chart" ref={ref}>
@@ -220,8 +221,8 @@ function TrackChart({ city, today }: { city: LiveCity; today: string }) {
           </g>
         ))}
         {days.map((d, i) =>
-          i % 2 === days.length % 2 || d.date === today || d === last ? (
-            <text key={d.date} x={x(d.date)} y={h - 8} textAnchor="middle" className={`axis-text${d.date === today || d === last ? " strong" : ""}`}>
+          ((days.length - 1 - i) % every === 0 && i < days.length - 1 - every) || d.date === today || d === last ? (
+            <text key={d.date} x={x(d.date)! + (step < 40 && d.date === today ? 4 : step < 40 && d === last ? -4 : 0)} y={h - 8} textAnchor={step < 40 && d.date === today ? "end" : step < 40 && d === last ? "start" : "middle"} className={`axis-text${d.date === today || d === last ? " strong" : ""}`}>
               {d.date === today ? "Today" : d === last ? "Tmrw" : fmtDay(d.date, { day: "numeric", month: "short" })}
             </text>
           ) : null,

@@ -2,7 +2,6 @@ import time
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-import numpy as np
 import pandas as pd
 import requests
 
