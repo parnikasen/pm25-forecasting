@@ -58,7 +58,7 @@ export function TodayPanel({ live, name, onName }: { live: Live; name: string; o
           )}
         </div>
         <div className="tile today-tile">
-          <p className="tt-label">Actual today{live.today_complete ? "" : " so far"}</p>
+          <p className="tt-label">Estimated today{live.today_complete ? "" : " so far"}</p>
           <p className="tt-date">{fmtDay(live.today)}</p>
           {today?.actual != null ? (
             <>
@@ -72,7 +72,7 @@ export function TodayPanel({ live, name, onName }: { live: Live; name: string; o
       </div>
       {gap != null && (
         <p className="today-gap">
-          The prediction was {Math.abs(Math.round(gap))} {gap > 0 ? "below" : "above"} what was measured
+          The prediction was {Math.abs(Math.round(gap))} {gap > 0 ? "below" : "above"} the CAMS estimate
           {categoryOf(today!.predicted) === categoryOf(today!.actual!) ? ", and in the right category." : ", one category off."}
         </p>
       )}
@@ -104,13 +104,13 @@ export function TrackSection({ live, check, name, onName }: { live: Live; check:
     <section className="section" id="track">
       <div className="wrap">
         <SectionHead kicker="Track record" title="How close were the predictions?">
-          Every evening the model predicts the next day's air. Here are its predictions for the last two weeks in {city.city}, next to what actually happened.
+          Every evening the model predicts the next day's air. Here are its predictions for the last two weeks in {city.city}, next to the CAMS estimate of what happened. These estimates come from a computer model, not monitoring stations, and can miss sudden spikes such as Diwali fireworks.
         </SectionHead>
         <div className="track-grid">
           <div className="card">
             <div className="card-head">
               <div>
-                <p className="card-title">Predicted and actual, {city.city}</p>
+                <p className="card-title">Predicted and estimated, {city.city}</p>
                 <p className="card-sub">PM2.5 per day, in µg/m³. Hover a day to compare.</p>
               </div>
               <div className="card-tools">
@@ -125,7 +125,7 @@ export function TrackSection({ live, check, name, onName }: { live: Live; check:
             <div className="legend">
               <span className="legend-item" style={{ color: "var(--ink)" }}>
                 <span className="legend-line" />
-                Actual
+                CAMS estimate
               </span>
               <span className="legend-item">
                 <span className="legend-dot" style={{ background: "var(--forecast)" }} />
@@ -136,7 +136,7 @@ export function TrackSection({ live, check, name, onName }: { live: Live; check:
               <TrackChart city={city} today={live.today} />
             ) : (
               <DataTable
-                columns={["Day", "Predicted", "Actual", "Gap"]}
+                columns={["Day", "Predicted", "CAMS estimate", "Gap"]}
                 rows={city.days.map((d) => [fmtDay(d.date), Math.round(d.predicted), d.actual == null ? "–" : Math.round(d.actual), d.actual == null ? "–" : Math.round(d.predicted - d.actual)])}
               />
             )}
@@ -174,7 +174,7 @@ export function TrackSection({ live, check, name, onName }: { live: Live; check:
         </div>
         {check && <UpdateCard live={live} check={check} />}
         <p className="source-note">
-          "Actual" values come from the Copernicus Atmosphere Monitoring Service (via Open-Meteo), which combines satellite and ground data with an atmospheric model. They are estimates, not readings from a single monitor, and can differ from official station numbers. Updated {new Date(live.generated).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST.
+          Estimates come from the Copernicus Atmosphere Monitoring Service (CAMS, via Open-Meteo), a computer model of the atmosphere that averages over squares about 40 km wide. They are not measurements. They read well below India's official stations in winter (in Delhi, roughly half) and miss events such as Diwali fireworks entirely. Switching to real station readings is in progress. Updated {new Date(live.generated).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST.
         </p>
       </div>
     </section>
@@ -253,10 +253,10 @@ function TrackChart({ city, today }: { city: LiveCity; today: string }) {
           </div>
           <div className="tt-row">
             <span className="tt-key" style={{ color: "var(--ink)" }} />
-            <span>Actual{hd.date === today && hd.actual != null ? " so far" : ""}</span>
+            <span>CAMS estimate{hd.date === today && hd.actual != null ? " so far" : ""}</span>
             <span className="v">{hd.actual == null ? "–" : Math.round(hd.actual)}</span>
           </div>
-          <p className="tt-note">{hd.actual == null ? "Not happened yet." : `Predicted ${CATEGORIES[categoryOf(hd.predicted)].name}, actual ${CATEGORIES[categoryOf(hd.actual)].name}.`}</p>
+          <p className="tt-note">{hd.actual == null ? "Not happened yet." : `Predicted ${CATEGORIES[categoryOf(hd.predicted)].name}, estimate ${CATEGORIES[categoryOf(hd.actual)].name}.`}</p>
         </Tooltip>
       )}
     </div>
@@ -329,7 +329,7 @@ export function RecentSection({ live, name, onName }: { live: Live; name: string
     <section className="section" id="recent">
       <div className="wrap">
         <SectionHead kicker="Recent months" title="The last three months across India">
-          Each row is a city and each thin stripe is one day, from {fmtDay(h.start, { day: "numeric", month: "long" })} to {fmtDay(end, { day: "numeric", month: "long", year: "numeric" })}, coloured by how polluted the air was (key below the chart). Watch the northern cities get worse as winter sets in. Hover for the value, click a city to see its forecast.
+          Each row is a city and each thin stripe is one day, from {fmtDay(h.start, { day: "numeric", month: "long" })} to {fmtDay(end, { day: "numeric", month: "long", year: "numeric" })}, coloured by the CAMS model's estimate of how polluted the air was (key below the chart). These are model estimates, not station readings: they run well below the official monitors and miss spikes such as Diwali. Watch the northern cities get worse as winter sets in. Hover for the value, click a city to see its forecast.
         </SectionHead>
         <div className="card">
           <CityHeatmap
