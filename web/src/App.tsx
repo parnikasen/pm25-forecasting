@@ -1,12 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { flushSync } from "react-dom";
-import { CityHeatmap } from "./components/CityHeatmap";
 import { DotRows } from "./components/DotRows";
 import { Gauge } from "./components/Gauge";
 import { SmogField } from "./components/SmogField";
 import { Ticker } from "./components/Ticker";
 import { ForecastChart, windowFor } from "./components/ForecastChart";
-import { IndiaSection, liveParts, TodayPanel, TrackSection } from "./components/Live";
+import { IndiaSection, liveParts, RecentSection, TodayPanel, TrackSection } from "./components/Live";
 import { LockdownChart } from "./components/LockdownChart";
 import { RoadChart } from "./components/RoadChart";
 import { categoryOf, type City, dayToDate, indexOf, loadAll, type Loaded, LOCKDOWN_DATE, median, parseDay, type Period, type Pollutant, REPO } from "./lib/data";
@@ -96,6 +95,7 @@ function Dashboard({ forecasts, lockdown, live }: Loaded) {
             <Ticker items={live.cities.map((c) => ({ name: c.city, value: c.days[c.days.length - 1].predicted }))} onSelect={setCityName} label="Tomorrow's forecast" />
             <TrackSection live={live} name={cityName} onName={setCityName} />
             <IndiaSection live={live} name={cityName} onName={setCityName} />
+            <RecentSection live={live} name={cityName} onName={setCityName} />
           </>
         )}
         <ScienceIntro forecasts={forecasts.cities} lockdown={lockdown.effects} />
@@ -115,18 +115,6 @@ function Dashboard({ forecasts, lockdown, live }: Loaded) {
           onPlay={togglePlay}
         />
         <ForecastSection city={city} day={day} start={start} onDay={setDay} />
-        <CitiesSection
-          cities={forecasts.cities}
-          day={day}
-          start={start}
-          selected={cityName}
-          lockdownIndex={lockdownIndex}
-          onSelect={(c, d) => {
-            setCityName(c);
-            setDay(d);
-            document.getElementById("forecast")?.scrollIntoView();
-          }}
-        />
         <AccuracySection cities={forecasts.cities} selected={cityName} onSelect={setCityName} />
         <LockdownSection data={lockdown} selected={cityName} onSelect={setCityName} />
         <MethodSection />
@@ -305,7 +293,7 @@ function ScienceIntro({ forecasts, lockdown }: { forecasts: City[]; lockdown: Lo
             How the model was built <span className="display">and tested</span>
           </h2>
           <p className="lede">
-            Before going live, the model was tested on 2019–20 data it had never seen: every day, it could only use what was known the evening before. The sections below show those tests in detail, with the technical terms used in the field.
+            Everything below is about how the model was built and checked, not about today's air. Why 2019–20? The model learned from India's official ground-station records, and the public dataset of those records runs from 2015 to July 2020. So the model's exam was the last year of that data: it was shown 2015 to mid-2019, then asked to forecast July 2019 to July 2020 one day at a time, and its answers were compared with what the stations measured. The sections below show that exam in detail and use some technical terms.
           </p>
         </div>
         <div className="tiles science-tiles">
@@ -383,7 +371,7 @@ function ContextBar({ cities, city, onCity, day, n, start, lockdownIndex, onDay,
           </div>
         </div>
         <div className="scrub-date" aria-live="polite">
-          <span>Forecast for</span>
+          <span>Test day (2019–20)</span>
           <strong>{fmtLong(dayToDate(start, day))}</strong>
         </div>
         <div className="kbd-hint" aria-hidden="true">
@@ -415,8 +403,8 @@ function ForecastSection({ city, day, start, onDay }: { city: City; day: number;
   return (
     <section className="section" id="forecast">
       <div className="wrap">
-        <SectionHead num="01" kicker="Forecast" title={`Day-ahead PM2.5 in ${city.name}`}>
-          Each forecast uses only data available the evening before, from a model retrained every month on all 17 cities. Pick a day with the slider above, press play to replay the year, or click the chart.
+        <SectionHead num="01" kicker="The exam, replayed" title={`Forecast vs reality in ${city.name}, 2019–20`}>
+          This replays the model's test year, July 2019 to July 2020. For each day, the blue line is what the model forecast the evening before and the solid black (white in dark mode) line is what the ground stations actually measured. The dashed grey line is the simple "same as today" guess it has to beat. Use the slider above to pick a day or press play to watch the year go by.
         </SectionHead>
         <div className="forecast-grid">
           <div className="card forecast-card">
@@ -509,21 +497,6 @@ function ForecastSection({ city, day, start, onDay }: { city: City; day: number;
   );
 }
 
-function CitiesSection(props: { cities: City[]; day: number; start: number; selected: string; lockdownIndex: number; onSelect: (c: string, d: number) => void }) {
-  return (
-    <section className="section" id="cities">
-      <div className="wrap">
-        <SectionHead num="02" kicker="17 cities" title="A year of air across India">
-          Every cell is one day's observed PM2.5 category. The northern plains reach the worst categories every winter; the southern and coastal cities rarely leave the cleanest two. Click any cell to open that city and day.
-        </SectionHead>
-        <div className="card">
-          <CityHeatmap {...props} />
-        </div>
-      </div>
-    </section>
-  );
-}
-
 function AccuracySection({ cities, selected, onSelect }: { cities: City[]; selected: string; onSelect: (c: string) => void }) {
   const [period, setPeriod] = useState<Period>("winter");
   const [view, setView] = useState<"chart" | "table">("chart");
@@ -541,8 +514,8 @@ function AccuracySection({ cities, selected, onSelect }: { cities: City[]; selec
   return (
     <section className="section" id="accuracy">
       <div className="wrap">
-        <SectionHead num="03" kicker="Accuracy" title="Beating “tomorrow equals today”">
-          Persistence is a strong baseline because pollution changes slowly: today's level explains most of tomorrow's. Each row compares the model's mean absolute error with persistence's for one city.
+        <SectionHead num="02" kicker="Exam results" title="Did it beat “tomorrow equals today”?">
+          Guessing that tomorrow will be like today (called persistence) is surprisingly hard to beat, because pollution changes slowly. Each row is one city in the 2019–20 test. The blue dot is the model's average miss and the hollow dot is the guess's. Further left is better.
         </SectionHead>
         <div className="card">
           <div className="card-head">
@@ -649,8 +622,8 @@ function LockdownSection({ data, selected, onSelect }: { data: Loaded["lockdown"
   return (
     <section className="section" id="lockdown">
       <div className="wrap">
-        <SectionHead num="04" kicker="Natural experiment" title="What the 2020 lockdown did to the air">
-          A model trained only on weather and season, before 25 March 2020, predicts what pollution would have been with normal emissions. The gap to what was measured estimates the lockdown's effect. A placebo run on 2019, a year without a lockdown, shows how far to trust it.
+        <SectionHead num="03" kicker="Natural experiment" title="What the 2020 lockdown did to the air">
+          A side experiment using the same 2020 data. When India locked down on 25 March 2020, traffic and industry stopped. To measure how much cleaner that made the air, a model trained only on weather and season predicts what pollution would have been without the lockdown. The gap to what was measured estimates the lockdown's effect. A placebo run on 2019, a year without a lockdown, shows how far to trust it.
         </SectionHead>
         <div className="card" style={{ marginBottom: 20 }}>
           <div className="card-head">
@@ -762,7 +735,7 @@ function MethodSection() {
   return (
     <section className="section" id="method">
       <div className="wrap">
-        <SectionHead num="05" kicker="Method" title="From a failed model to a working one">
+        <SectionHead num="04" kicker="Method" title="From a failed model to a working one">
           All evaluation is chronological: each month, models are retrained on everything before it and forecast the days of that month. No shuffled splits, no peeking at the test winter.
         </SectionHead>
         <div className="steps">

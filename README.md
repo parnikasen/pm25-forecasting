@@ -52,7 +52,7 @@ npm run dev
 
 `npm run build` writes a deployable static site to `web/dist/`. To regenerate the data after changing a model, run `.venv\Scripts\python -m aqi.export_web` with `PYTHONPATH=src`.
 
-Features: an interactive smog field in the hero whose density follows the selected day's PM2.5 (move the cursor to clear the air, click for a gust), an animated gauge, a scrolling ticker of every city's forecast, keyboard shortcuts (Space to play, arrow keys to step), a sticky city and date control with a day-by-day replay, the forecast against observation and persistence with CPCB category bands, a heatmap of a year of air in all 17 cities, a per-city accuracy comparison, the lockdown counterfactual and placebo test, and light and dark themes. Every chart has hover details and a table view. Category colours use a single-hue ramp validated for colour-vision deficiency and are always paired with the category name.
+Features: an interactive smog field in the hero whose density follows the selected day's PM2.5 (move the cursor to clear the air, click for a gust), an animated gauge, a scrolling ticker of every city's forecast, keyboard shortcuts (Space to play, arrow keys to step), a sticky city and date control with a day-by-day replay, the forecast against observation and persistence with CPCB category bands, a heatmap of the last three months of air in all 17 cities, a per-city accuracy comparison, the lockdown counterfactual and placebo test, and light and dark themes. Every chart has hover details and a table view. Category colours use a single-hue ramp validated for colour-vision deficiency and are always paired with the category name.
 
 ### Live forecast
 

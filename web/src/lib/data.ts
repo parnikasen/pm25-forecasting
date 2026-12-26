@@ -50,7 +50,7 @@ export interface LockdownData {
 export type LiveDay = { date: string; predicted: number; actual: number | null; yesterday: number | null };
 export type LiveStats = { days: number; model_error: number; same_as_yesterday_error: number; category_hits: number };
 export type LiveCity = { city: string; days: LiveDay[]; stats: LiveStats | null; cams_tomorrow: number | null };
-export type Live = { generated: string; today: string; today_complete: boolean; overall: LiveStats; cities: LiveCity[] };
+export type Live = { generated: string; today: string; today_complete: boolean; overall: LiveStats; cities: LiveCity[]; history: { start: string; cities: Record<string, Num[]> } };
 
 export interface Loaded {
   forecasts: ForecastData;

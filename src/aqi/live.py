@@ -66,7 +66,7 @@ def daily_weather(payload):
     return daily.set_index("date").join(blh)
 
 
-def fetch_recent(past_days=40):
+def fetch_recent(past_days=92):
     air = get_many(
         "https://air-quality-api.open-meteo.com/v1/air-quality",
         {"hourly": ",".join(POLLUTANT_MAP), "past_days": past_days, "forecast_days": 3},
@@ -132,12 +132,22 @@ def run():
         "same_as_yesterday_error": round(sum(s["same_as_yesterday_error"] * s["days"] for s in scored) / sum(s["days"] for s in scored), 1),
         "category_hits": sum(s["category_hits"] for s in scored),
     }
+    first = max(frame.index.min() for frame in recent.values())
+    span = pd.date_range(first, today - pd.Timedelta(days=1))
+    history = {
+        "start": first.strftime("%Y-%m-%d"),
+        "cities": {
+            city: [None if pd.isna(v) else round(float(v), 1) for v in frame["PM2.5"].reindex(span)]
+            for city, frame in recent.items()
+        },
+    }
     payload = {
         "generated": now.isoformat(timespec="minutes"),
         "today": today.strftime("%Y-%m-%d"),
         "today_complete": now.hour >= 23,
         "overall": overall,
         "cities": rows,
+        "history": history,
     }
     OUT.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
     return payload

@@ -1,7 +1,8 @@
 import { useMemo, useState } from "react";
 import { scaleLinear, scalePoint } from "d3-scale";
 import { line } from "d3-shape";
-import { CATEGORIES, categoryOf, type Live, type LiveCity } from "../lib/data";
+import { CityHeatmap } from "./CityHeatmap";
+import { CATEGORIES, categoryOf, type Live, type LiveCity, parseDay } from "../lib/data";
 import { TweenNumber } from "../lib/motion";
 import { Chip, DataTable, SectionHead, Segmented, Tooltip, useSize } from "../lib/ui";
 
@@ -312,6 +313,35 @@ export function IndiaSection({ live, name, onName }: { live: Live; name: string;
               ))}
             </ul>
           </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function RecentSection({ live, name, onName }: { live: Live; name: string; onName: (n: string) => void }) {
+  const h = live.history;
+  const cities = Object.entries(h.cities).map(([city, observed]) => ({ name: city, observed }));
+  const n = cities[0].observed.length;
+  const end = new Date(parseDay(h.start) + (n - 1) * 86400000).toISOString().slice(0, 10);
+  return (
+    <section className="section" id="recent">
+      <div className="wrap">
+        <SectionHead kicker="Recent months" title="The last three months across India">
+          Each row is a city and each thin stripe is one day, from {fmtDay(h.start, { day: "numeric", month: "long" })} to {fmtDay(end, { day: "numeric", month: "long", year: "numeric" })}, coloured by how polluted the air was (key below the chart). Watch the northern cities get worse as winter sets in. Hover for the value, click a city to see its forecast.
+        </SectionHead>
+        <div className="card">
+          <CityHeatmap
+            cities={cities}
+            start={parseDay(h.start)}
+            selected={name}
+            label={`Daily PM2.5 category for ${cities.length} cities over the last three months`}
+            clickHint="Click to see this city's forecast"
+            onSelect={(c) => {
+              onName(c);
+              document.getElementById("top")?.scrollIntoView({ behavior: "smooth" });
+            }}
+          />
         </div>
       </div>
     </section>

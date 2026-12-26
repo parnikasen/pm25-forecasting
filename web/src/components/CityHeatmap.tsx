@@ -1,18 +1,20 @@
 import { useId, useMemo, useState } from "react";
 import { useInView } from "../lib/motion";
-import { CATEGORIES, categoryOf, type City, dayToDate, mean, numbers } from "../lib/data";
+import { CATEGORIES, categoryOf, dayToDate, mean, type Num, numbers } from "../lib/data";
 import { Chip, fmtLong, fmtMonth, fmtNum, svgPoint, Tooltip, useSize } from "../lib/ui";
 
 interface Props {
-  cities: City[];
-  day: number;
+  cities: { name: string; observed: Num[] }[];
+  day?: number;
   start: number;
   selected: string;
-  lockdownIndex: number;
+  lockdownIndex?: number;
+  label: string;
+  clickHint: string;
   onSelect: (city: string, day: number) => void;
 }
 
-export function CityHeatmap({ cities, day, start, selected, lockdownIndex, onSelect }: Props) {
+export function CityHeatmap({ cities, day, start, selected, lockdownIndex, label, clickHint, onSelect }: Props) {
   const [ref, width] = useSize<HTMLDivElement>();
   const [hover, setHover] = useState<{ r: number; c: number } | null>(null);
   const [viewRef, inView] = useInView<HTMLDivElement>(0.25);
@@ -59,7 +61,7 @@ export function CityHeatmap({ cities, day, start, selected, lockdownIndex, onSel
   return (
     <div className="chart" ref={(el) => { (ref as React.MutableRefObject<HTMLDivElement | null>).current = el; (viewRef as React.MutableRefObject<HTMLDivElement | null>).current = el; }}>
       {width > 0 && (
-        <svg width={width} height={height} role="img" aria-label="Daily observed PM2.5 category for 17 cities, July 2019 to July 2020">
+        <svg width={width} height={height} role="img" aria-label={label}>
           {months.map((c) => (
             <g key={c}>
               <line x1={colX(c)} x2={colX(c)} y1={top - 8} y2={top - 2} stroke="var(--axis)" />
@@ -75,15 +77,15 @@ export function CityHeatmap({ cities, day, start, selected, lockdownIndex, onSel
           </defs>
           <g clipPath={`url(#${clipId})`}>{cells}</g>
           {rows.map((city, r) => (
-            <g key={city.name} style={{ cursor: "pointer" }} onClick={() => onSelect(city.name, day)}>
+            <g key={city.name} style={{ cursor: "pointer" }} onClick={() => onSelect(city.name, day ?? n - 1)}>
               {city.name === selected && <rect x={0} y={rowY(r)} width={3} height={rowH} rx={1.5} fill="var(--accent)" />}
               <text className={`row-label${city.name === selected ? " selected" : ""}`} x={10} y={rowY(r) + rowH / 2} dy="0.34em">
                 {city.name}
               </text>
             </g>
           ))}
-          <line x1={colX(lockdownIndex)} x2={colX(lockdownIndex)} y1={top - 2} y2={height - 4} stroke="var(--ink)" strokeWidth={1.5} strokeDasharray="3 3" />
-          <line x1={colX(day) + cw / 2} x2={colX(day) + cw / 2} y1={top - 4} y2={height - 2} stroke="var(--accent)" strokeWidth={2} />
+          {lockdownIndex != null && <line x1={colX(lockdownIndex)} x2={colX(lockdownIndex)} y1={top - 2} y2={height - 4} stroke="var(--ink)" strokeWidth={1.5} strokeDasharray="3 3" />}
+          {day != null && <line x1={colX(day) + cw / 2} x2={colX(day) + cw / 2} y1={top - 4} y2={height - 2} stroke="var(--accent)" strokeWidth={2} />}
           {hover && <rect x={colX(hover.c) - 1} y={rowY(hover.r) - 1} width={cw + 2} height={rowH + 2} fill="none" stroke="var(--ink)" strokeWidth={1.5} pointerEvents="none" />}
           <rect
             x={labelW}
@@ -106,9 +108,9 @@ export function CityHeatmap({ cities, day, start, selected, lockdownIndex, onSel
           <div className="tt-title">{rows[hover.r].name}</div>
           <div className="muted">{fmtLong(dayToDate(start, hover.c))}</div>
           <div className="tt-note" style={{ color: "var(--ink)", fontSize: 13 }}>
-            Observed PM2.5 <strong>{fmtNum(hv)}</strong> µg/m³ {hv != null && <Chip value={hv} />}
+            PM2.5 <strong>{fmtNum(hv)}</strong> µg/m³ {hv != null && <Chip value={hv} />}
           </div>
-          <div className="tt-note">Click to open this city and day</div>
+          <div className="tt-note">{clickHint}</div>
         </Tooltip>
       )}
       <div className="legend" style={{ marginTop: 14 }}>
@@ -122,14 +124,18 @@ export function CityHeatmap({ cities, day, start, selected, lockdownIndex, onSel
           <span className="legend-swatch" style={{ background: "var(--surface-2)", border: "1px solid var(--border)" }} />
           No data
         </span>
-        <span className="legend-item">
-          <span className="legend-line dashed" style={{ color: "var(--ink)" }} />
-          Lockdown begins
-        </span>
-        <span className="legend-item">
-          <span className="legend-line" style={{ color: "var(--accent)" }} />
-          Selected day
-        </span>
+        {lockdownIndex != null && (
+          <span className="legend-item">
+            <span className="legend-line dashed" style={{ color: "var(--ink)" }} />
+            Lockdown begins
+          </span>
+        )}
+        {day != null && (
+          <span className="legend-item">
+            <span className="legend-line" style={{ color: "var(--accent)" }} />
+            Selected day
+          </span>
+        )}
       </div>
     </div>
   );
