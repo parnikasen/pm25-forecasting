@@ -34,7 +34,7 @@ export default function App() {
   return <Dashboard {...data} />;
 }
 
-function Dashboard({ forecasts, lockdown, live }: Loaded) {
+function Dashboard({ forecasts, lockdown, live, check }: Loaded) {
   const start = parseDay(forecasts.dates.start);
   const n = forecasts.cities[0].observed.length;
   const [theme, setTheme] = useTheme();
@@ -93,7 +93,7 @@ function Dashboard({ forecasts, lockdown, live }: Loaded) {
         {live && (
           <>
             <Ticker items={live.cities.map((c) => ({ name: c.city, value: c.days[c.days.length - 1].predicted }))} onSelect={setCityName} label="Tomorrow's forecast" />
-            <TrackSection live={live} name={cityName} onName={setCityName} />
+            <TrackSection live={live} check={check} name={cityName} onName={setCityName} />
             <IndiaSection live={live} name={cityName} onName={setCityName} />
             <RecentSection live={live} name={cityName} onName={setCityName} />
           </>
@@ -293,7 +293,7 @@ function ScienceIntro({ forecasts, lockdown }: { forecasts: City[]; lockdown: Lo
             How the model was built <span className="display">and tested</span>
           </h2>
           <p className="lede">
-            Everything below is about how the model was built and checked, not about today's air. Why 2019–20? The model learned from India's official ground-station records, and the public dataset of those records runs from 2015 to July 2020. So the model's exam was the last year of that data: it was shown 2015 to mid-2019, then asked to forecast July 2019 to July 2020 one day at a time, and its answers were compared with what the stations measured. The sections below show that exam in detail and use some technical terms.
+            Everything below is about how the model was built and checked, not about today's air. Why 2019–20? The model learned from India's official ground-station records, and the public dataset of those records runs from 2015 to July 2020. So the model's exam was the last year of that data: it was shown 2015 to mid-2019, then asked to forecast July 2019 to July 2020 one day at a time, and its answers were compared with what the stations measured. The sections below show that exam in detail and use some technical terms. The live forecast at the top uses the same method, retrained every day on 2022–2026 data so it keeps up with how cities have changed.
           </p>
         </div>
         <div className="tiles science-tiles">

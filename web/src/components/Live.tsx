@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { scaleLinear, scalePoint } from "d3-scale";
 import { line } from "d3-shape";
 import { CityHeatmap } from "./CityHeatmap";
-import { CATEGORIES, categoryOf, type Live, type LiveCity, parseDay } from "../lib/data";
+import { CATEGORIES, categoryOf, type Live, type LiveCity, type ModelCheck, parseDay } from "../lib/data";
 import { TweenNumber } from "../lib/motion";
 import { Chip, DataTable, SectionHead, Segmented, Tooltip, useSize } from "../lib/ui";
 
@@ -94,7 +94,7 @@ export function TodayPanel({ live, name, onName }: { live: Live; name: string; o
   );
 }
 
-export function TrackSection({ live, name, onName }: { live: Live; name: string; onName: (n: string) => void }) {
+export function TrackSection({ live, check, name, onName }: { live: Live; check: ModelCheck | null; name: string; onName: (n: string) => void }) {
   const { city } = liveParts(live, name);
   const [view, setView] = useState<"chart" | "table">("chart");
   const s = city.stats;
@@ -172,6 +172,7 @@ export function TrackSection({ live, name, onName }: { live: Live; name: string;
             </p>
           </div>
         </div>
+        {check && <UpdateCard live={live} check={check} />}
         <p className="source-note">
           "Actual" values come from the Copernicus Atmosphere Monitoring Service (via Open-Meteo), which combines satellite and ground data with an atmospheric model. They are estimates, not readings from a single monitor, and can differ from official station numbers. Updated {new Date(live.generated).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST.
         </p>
@@ -345,5 +346,40 @@ export function RecentSection({ live, name, onName }: { live: Live; name: string
         </div>
       </div>
     </section>
+  );
+}
+
+function UpdateCard({ live, check }: { live: Live; check: ModelCheck }) {
+  const row = (m: string) => check.rows.find((r) => r.model.startsWith(m))!;
+  const guess = row("Same as today");
+  const old = row("Station data only");
+  const fresh = row("Recent data only");
+  const max = Math.max(...[guess, old, fresh].map((r) => r.error));
+  const bars = [
+    { label: "This model, retrained daily on 2022–2026 data", r: fresh, color: "var(--forecast)" },
+    { label: "Older version, trained only on 2015–2020 station data", r: old, color: "var(--persistence)" },
+    { label: "Guessing \u201ctomorrow will be like today\u201d", r: guess, color: "var(--ink-3)" },
+  ];
+  return (
+    <div className="card update-card">
+      <div>
+        <p className="card-title">How the model stays up to date</p>
+        <p className="card-sub" style={{ maxWidth: 560 }}>
+          Each time the forecast runs, the model re-learns from every day since {fmtDay(live.training.start, { month: "long", year: "numeric" })} up to {fmtDay(live.training.end, { day: "numeric", month: "long" })}. To check this helps, it was trained without the {Math.round((Date.parse(check.end) - Date.parse(check.start)) / 86400000) + 1} days from {fmtDay(check.start, { day: "numeric", month: "short" })} to {fmtDay(check.end, { day: "numeric", month: "short" })}, then asked to forecast them for all {live.cities.length} cities. Shorter bars are better.
+        </p>
+      </div>
+      <div className="update-bars">
+        {bars.map((b) => (
+          <div key={b.label} className="update-row">
+            <span className="update-label">{b.label}</span>
+            <span className="live-bar update-bar">
+              <span style={{ width: `${(b.r.error / max) * 100}%`, background: b.color }} />
+            </span>
+            <span className="mono update-val">off by {b.r.error.toFixed(1)}</span>
+            <span className="update-cat">right category {Math.round(b.r.right_category * 100)}%</span>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }

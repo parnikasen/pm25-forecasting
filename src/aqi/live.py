@@ -6,10 +6,11 @@ import numpy as np
 import pandas as pd
 import requests
 
-from aqi.data import CITIES, DAILY_WEATHER, HOURLY_WEATHER, ROOT, load_cities
+from aqi.data import CITIES, DAILY_WEATHER, HOURLY_WEATHER, ROOT
 from aqi.evaluate import BANDS
-from aqi.features import build_log_features, build_pooled, feature_groups
-from aqi.models import lightgbm
+from aqi.features import build_log_features, build_pooled
+from aqi.recent import START, load_recent
+from aqi.retrain import columns_for, fit
 
 TZ = "Asia/Kolkata"
 OUT = ROOT / "web" / "public" / "data" / "live.json"
@@ -19,19 +20,14 @@ POLLUTANT_MAP = {
 }
 
 
-def columns_for(X):
-    groups = feature_groups(X.columns)
-    return groups["pollution"] + groups["calendar"] + groups["weather today"] + ["latitude"]
-
-
-def train_final():
-    data = load_cities()
-    X, y = build_pooled(data, CITIES)
-    columns = columns_for(X)
-    anchor = X["pm25_lag0"]
-    usable = y.notna() & anchor.notna()
-    model = lightgbm().fit(X.loc[usable, columns], (y - anchor)[usable])
-    return model, columns
+def train_models(archive, today, days=14):
+    Xr, yr = build_pooled(archive, CITIES)
+    columns = columns_for(Xr)
+    target = Xr.index.get_level_values("Date") + pd.Timedelta(days=1)
+    window = today - pd.Timedelta(days=days)
+    track = fit(Xr[target < window], yr[target < window], columns)
+    now = fit(Xr[target < today], yr[target < today], columns)
+    return {"track": track, "now": now, "window": window, "trained_to": (today - pd.Timedelta(days=1)).strftime("%Y-%m-%d")}, columns
 
 
 def get_many(url, params):
@@ -82,7 +78,7 @@ def band(value):
     return next(i for i, (low, high, _) in enumerate(BANDS) if value < high)
 
 
-def forecast_city(model, columns, city, frame, today, days=14):
+def forecast_city(models, columns, city, frame, today, days=14):
     X, _ = build_log_features(frame.loc[:today], CITIES[city][0])
     actual = frame["PM2.5"]
     rows = []
@@ -91,6 +87,7 @@ def forecast_city(model, columns, city, frame, today, days=14):
         if origin not in X.index or pd.isna(X.loc[origin, "pm25_lag0"]):
             continue
         row = X.loc[[origin], columns]
+        model = models["track"] if target < today else models["now"]
         predicted = float(np.expm1(model.predict(row)[0] + row["pm25_lag0"].iloc[0]))
         observed = actual.get(target) if target <= today else None
         rows.append({
@@ -118,11 +115,12 @@ def forecast_city(model, columns, city, frame, today, days=14):
 
 
 def run():
-    model, columns = train_final()
     now = datetime.now(ZoneInfo(TZ))
     today = pd.Timestamp(now.date())
-    recent = fetch_recent()
-    rows = [forecast_city(model, columns, city, frame, today) for city, frame in recent.items()]
+    archive = load_recent()
+    recent = {city: archive.loc[city].combine_first(frame) for city, frame in fetch_recent().items()}
+    models, columns = train_models(archive, today)
+    rows = [forecast_city(models, columns, city, frame, today) for city, frame in recent.items()]
     rows = [r for r in rows if r["days"] and r["days"][-1]["date"] > today.strftime("%Y-%m-%d")]
     rows.sort(key=lambda r: -r["days"][-1]["predicted"])
     scored = [r["stats"] for r in rows if r["stats"]]
@@ -148,6 +146,7 @@ def run():
         "overall": overall,
         "cities": rows,
         "history": history,
+        "training": {"start": START, "end": models["trained_to"], "track_cutoff": (models["window"] - pd.Timedelta(days=1)).strftime("%Y-%m-%d")},
     }
     OUT.write_text(json.dumps(payload, separators=(",", ":")), encoding="utf-8")
     return payload

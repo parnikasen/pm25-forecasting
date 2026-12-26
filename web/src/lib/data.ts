@@ -50,12 +50,14 @@ export interface LockdownData {
 export type LiveDay = { date: string; predicted: number; actual: number | null; yesterday: number | null };
 export type LiveStats = { days: number; model_error: number; same_as_yesterday_error: number; category_hits: number };
 export type LiveCity = { city: string; days: LiveDay[]; stats: LiveStats | null; cams_tomorrow: number | null };
-export type Live = { generated: string; today: string; today_complete: boolean; overall: LiveStats; cities: LiveCity[]; history: { start: string; cities: Record<string, Num[]> } };
+export type ModelCheck = { start: string; end: string; points: number; rows: { model: string; error: number; right_category: number; kolkata_error: number; kolkata_right_category: number }[] };
+export type Live = { training: { start: string; end: string; track_cutoff: string }; generated: string; today: string; today_complete: boolean; overall: LiveStats; cities: LiveCity[]; history: { start: string; cities: Record<string, Num[]> } };
 
 export interface Loaded {
   forecasts: ForecastData;
   lockdown: LockdownData;
   live: Live | null;
+  check: ModelCheck | null;
 }
 
 export const CATEGORIES = [
@@ -103,12 +105,13 @@ export function rolling(values: Num[], window: number, minPeriods: number): Num[
 
 export async function loadAll(): Promise<Loaded> {
   const base = import.meta.env.BASE_URL;
-  const [forecasts, lockdown, live] = await Promise.all([
+  const [forecasts, lockdown, live, check] = await Promise.all([
     fetch(`${base}data/forecasts.json`).then((r) => r.json()),
     fetch(`${base}data/lockdown.json`).then((r) => r.json()),
     fetch(`${base}data/live.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    fetch(`${base}data/model_check.json`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
-  return { forecasts, lockdown, live };
+  return { forecasts, lockdown, live, check };
 }
 
 export const REPO = "https://github.com/parnikasen/aqi-forecasting/blob/main/notebooks";

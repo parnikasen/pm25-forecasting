@@ -11,7 +11,7 @@ Can tomorrow's PM2.5 level in Kolkata be forecast more accurately than "tomorrow
 | 2b | [Learning from many cities](notebooks/02b_many_cities.ipynb): one log-scale model trained on 17 cities | done |
 | 3 | [The 2020 lockdown as a natural experiment](notebooks/03_lockdown_natural_experiment.ipynb): weather-based counterfactual, placebo test, forecasting under shift | done |
 | 4 | [Interactive web app](web/): React + D3 replay of daily forecasts for 17 cities, accuracy, lockdown counterfactuals (a simpler [Streamlit version](app/dashboard.py) is kept too) | done |
-| 5 | [Live forecast](src/aqi/live.py): the final model run on current data for the next day in all 17 cities, shown at the top of the web app | done |
+| 5 | [Live forecast](src/aqi/live.py): next-day forecasts for all 17 cities from a model retrained daily on 2022–2026 data ([comparison](src/aqi/retrain.py)), shown at the top of the web app | done |
 
 ## Findings so far
 
@@ -61,11 +61,22 @@ set PYTHONPATH=src
 .venv\Scripts\python -m aqi.live
 ```
 
-This trains the final model on all 2015–2020 data, fetches the last 40 days of air quality and weather for the 17 cities from [Open-Meteo](https://open-meteo.com/) (free, no key) and writes `web/public/data/live.json`. For each city it records what the model would have predicted for each of the last 14 days using only the data available the evening before, what was then measured, today's prediction and reading so far, and tomorrow's forecast. It also scores those two weeks against the "same as today" guess and counts how often the forecast landed in the right air-quality category.
+Each run retrains the model on every day from September 2022 to yesterday for the 17 cities (CAMS air quality and ERA5 weather from [Open-Meteo](https://open-meteo.com/), free, no key, cached in `data/raw/` and topped up incrementally) and writes `web/public/data/live.json`. For each city it records what the model would have predicted for each of the last 14 days, using a model trained only on data from before that window and inputs from the evening before; what was then measured; today's prediction and reading so far; and tomorrow's forecast. It also scores those two weeks against the "same as today" guess and counts how often the forecast landed in the right air-quality category.
+
+`python -m aqi.retrain` checks whether retraining on recent data helps. It hides the last 60 days, trains each candidate on everything before them, and forecasts the hidden days for all 17 cities (1,020 forecasts):
+
+| Model | Mean absolute error (µg/m³) | Right category | Kolkata error |
+|---|---|---|---|
+| Persistence ("same as today") | 15.64 | 62.4% | 21.14 |
+| 2015–2020 station data only | 14.90 | 64.3% | 20.96 |
+| Station + 2022–2026 data | 14.40 | 65.3% | 19.92 |
+| 2022–2026 data only (used live) | 14.38 | 65.8% | 18.50 |
+
+A 120-day hold-out gives the same ordering. The gain over the station-only model is modest (about 3.5%) but consistent; on the noisier 14-day window shown on the site, the retrained model happened to do slightly worse (18.0 vs 17.5).
 
 The web app opens with this: today's prediction against today's reading, tomorrow's forecast with plain health advice, a two-week predicted-against-actual chart, tomorrow across all 17 cities, and an explanation of the categories. The technical sections from the 2019–20 tests follow under "Behind the scenes".
 
-Caveat: the model was trained on ground-station readings, but the live inputs come from the CAMS atmospheric model, which tends to read lower than Indian stations in winter. The live numbers are indicative, and this domain shift is not corrected. The two-week score is measured against those same CAMS estimates, so it shows how well the model tracks CAMS, not official stations.
+Caveat: the live model learns from and is scored against CAMS estimates, which combine satellite and ground data with an atmospheric model and tend to read lower than Indian ground stations in winter. The numbers are indicative, not official readings. The two-week score is measured against those same CAMS estimates, so it shows how well the model tracks CAMS, not official stations.
 
 The dashboard's first start downloads the data and precomputes forecasts for every city (several minutes, mostly waiting on the weather API's rate limit). Later starts read the cached results from `data/processed/`.
 
