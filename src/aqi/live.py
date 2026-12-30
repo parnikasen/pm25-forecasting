@@ -7,7 +7,7 @@ import pandas as pd
 import requests
 
 from aqi.combined import WEATHER_COLS, load_combined
-from aqi.data import CITIES, DAILY_WEATHER, HOURLY_WEATHER, ROOT
+from aqi.data import CITIES, DAILY_WEATHER, HOURLY_WEATHER, ROOT, load_cities
 from aqi.evaluate import BANDS
 from aqi.improve import BEST_FEATURES, BEST_PARAMS, FEATURE_SETS, BASE_PARAMS, dataset, reliable
 from aqi.recent import POLLUTANT_MAP
@@ -149,7 +149,8 @@ def run():
     now = datetime.now(ZoneInfo(TZ))
     today = pd.Timestamp(now.date())
     tomorrow = today + pd.Timedelta(days=1)
-    load_station_pm25(end=today.strftime("%Y-%m-%d"))
+    load_cities()
+    load_station_pm25(end=today.strftime("%Y-%m-%d"), refresh_sensors=True)
     data = load_combined()
     reliable = data["pm25_coverage"].fillna(0) >= 50
     archive = data[data.index.get_level_values("Date") < today].copy()

@@ -1,5 +1,7 @@
 # Forecasting PM2.5 in Kolkata and 16 Indian cities
 
+**Live site:** https://parnikasen.github.io/pm25-forecasting/
+
 Can tomorrow's PM2.5 level in Kolkata be forecast more accurately than "tomorrow will be like today"? Yes, by 11%, but only once the model learns from 17 cities instead of one. This project combines CPCB pollution measurements with weather reanalysis data, evaluates every forecast chronologically, explains what drives the predictions, measures what the 2020 lockdown did to the air, and runs a live next-day forecast shown in an interactive web app.
 
 ## Status
@@ -58,6 +60,10 @@ npm run dev
 
 Features: an interactive smog field in the hero whose density follows the selected day's PM2.5 (move the cursor to clear the air, click for a gust), an animated gauge, a scrolling ticker of every city's forecast, keyboard shortcuts (Space to play, arrow keys to step), a sticky city and date control with a day-by-day replay, the forecast against observation and persistence with CPCB category bands, a heatmap of the last three months of air in all 17 cities, a per-city accuracy comparison, the lockdown counterfactual and placebo test, and light and dark themes. Every chart has hover details and a table view. Category colours use a single-hue ramp validated for colour-vision deficiency and are always paired with the category name.
 
+### Deployment
+
+[`deploy.yml`](.github/workflows/deploy.yml) reruns the live forecast twice a day (about 06:17 and 19:47 IST), and on every push to `main`, then builds the site and publishes it to GitHub Pages. It needs the OpenAQ key as a repository secret named `OPENAQ_API_KEY`. If an update fails, the last published version stays up.
+
 ### Live forecast
 
 ```text
@@ -66,7 +72,7 @@ set PYTHONPATH=src
 .venv\Scripts\python -m aqi.improve
 ```
 
-`aqi.live` needs a free [OpenAQ](https://openaq.org/) API key in a `.env` file at the project root (`OPENAQ_API_KEY=...`, gitignored). Each run:
+`aqi.live` needs a free [OpenAQ](https://openaq.org/) API key in a `.env` file at the project root (`OPENAQ_API_KEY=...`, gitignored) or in the `OPENAQ_API_KEY` environment variable. Each run:
 
 1. Tops up daily PM2.5 from up to 15 official monitors per city (CPCB, state boards and US Embassy monitors) through OpenAQ, from July 2020 on. Low-cost sensors are left out, outlier stations on a given day are dropped, and the city value is the mean of the rest. Together with the Kaggle CPCB data this gives station readings from 2015 to now.
 2. Retrains the model on all reliable station days (at least half the day's hours reported), using recent PM2.5, today's and tomorrow's weather (ERA5 for past days, a weather forecast for tomorrow), the calendar, and CAMS atmospheric model estimates as an extra input.

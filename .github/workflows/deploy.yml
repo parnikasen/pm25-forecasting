@@ -1,0 +1,106 @@
+name: Update forecast and deploy
+
+on:
+  schedule:
+    - cron: "47 0 * * *"   # 06:17 IST
+    - cron: "17 14 * * *"  # 19:47 IST
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Python packages
+        run: |
+          grep -E '^(kagglehub|lightgbm|numpy|pandas|requests|scikit-learn|tzdata)==' requirements.txt > /tmp/live.txt
+          pip install -r /tmp/live.txt
+
+      # Station and weather history. Rebuilt from the original sources if the cache is ever lost.
+      - uses: actions/cache/restore@v6
+        with:
+          path: data/raw
+          key: raw-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: raw-
+
+      - name: Update the live forecast
+        env:
+          OPENAQ_API_KEY: ${{ secrets.OPENAQ_API_KEY }}
+          PYTHONPATH: src
+          PYTHONUNBUFFERED: "1"
+        run: python -m aqi.live
+
+      - uses: actions/cache/save@v6
+        if: always()
+        with:
+          path: data/raw
+          key: raw-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Check the forecast before publishing
+        run: |
+          python - <<'PY'
+          import json
+          live = json.load(open("web/public/data/live.json"))
+          cities = {c["city"] for c in live["cities"]}
+          print(live["generated"], len(cities), "cities")
+          assert len(cities) >= 12 and "Kolkata" in cities, f"Too few cities: {sorted(cities)}"
+          PY
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build the site
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: web/dist
+    permissions:
+      contents: read
+      pages: read
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
+
+  # GitHub pauses schedules after 60 days without commits; re-enabling the workflow resets that.
+  keep-schedule:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/deploy.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}

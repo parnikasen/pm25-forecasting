@@ -1,3 +1,4 @@
+import os
 import time
 
 import pandas as pd
@@ -10,10 +11,12 @@ PM25 = 2
 
 
 def api_key():
+    if os.environ.get("OPENAQ_API_KEY"):
+        return os.environ["OPENAQ_API_KEY"].strip()
     for line in (ROOT / ".env").read_text(encoding="utf-8-sig").splitlines():
         if line.startswith("OPENAQ_API_KEY="):
             return line.split("=", 1)[1].strip()
-    raise RuntimeError("OPENAQ_API_KEY missing from .env")
+    raise RuntimeError("OPENAQ_API_KEY missing from the environment and .env")
 
 
 def get(path, params, key):
